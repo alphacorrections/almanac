@@ -1,6 +1,7 @@
 // Copies changes both ways. Pull first, then push, so a newer edit from the other device is never overwritten.
 import { CLOUD } from "./cloud.js";
 import { items, ui, saveUi, changed, clearAll, take, sent } from "./store.js";
+import { pushBlobs, sweep, unsent } from "./blobs.js";
 export const sync = { state: "off", at: 0, error: "" };
 let running = null, again = false, timer = 0, tell = () => {};
 export const onSync = (f) => { tell = f; };
@@ -22,14 +23,20 @@ async function once() {
   // Another person signing in on this phone starts clean. Their planner never mixes with the last one.
   if (ui.owner && ui.owner !== CLOUD.s.uid) { await clearAll(); changed(true); }
   ui.owner = CLOUD.s.uid; saveUi();
-  await pull(); await push();
+  // Photos go up before the pages that show them, so another device never finds a page waiting on its pictures.
+  // A photo that won't go up doesn't hold back everything else. It's tried again next time.
+  await pull(); let late = null;
+  try { await pushBlobs(); } catch (e) { late = e; }
+  await push();
+  try { await sweep(); } catch (e) { late = late || e; }
+  if (late) throw late;
 }
 async function pull() {
   // Look back a minute so a row saved at the same moment as the last pull isn't missed.
   const since = ui.cursor ? new Date(Date.parse(ui.cursor) - 60000).toISOString() : "1970-01-01T00:00:00Z";
   let last = ui.cursor, moved = false;
   for (let off = 0; ; off += 500) {
-    const rows = await CLOUD.api("GET", `items?select=id,kind,data,deleted,edited_at,synced_at&synced_at=gte.${encodeURIComponent(since)}&order=synced_at,id&limit=500&offset=${off}`);
+    const rows = await CLOUD.api("GET", `items?select=id,kind,data,deleted,edited_at,synced_at&kind=neq.blob&synced_at=gte.${encodeURIComponent(since)}&order=synced_at,id&limit=500&offset=${off}`);
     for (const r of rows) {
       const at = Date.parse(r.edited_at), mine = items.get(r.id);
       if (!mine || at > mine.at) { take({ id: r.id, kind: r.kind, data: r.data, deleted: r.deleted, at, dirty: false }); moved = true; }
@@ -50,6 +57,6 @@ async function push() {
 }
 export async function signOut() {
   await run();
-  if (waiting()) throw new Error("Some changes haven't synced yet. Try again when you're online.");
+  if (waiting() || (await unsent())) throw new Error("Some changes haven't synced yet. Try again when you're online.");
   CLOUD.signOut(); await clearAll(); sync.state = "off"; changed(true);
 }

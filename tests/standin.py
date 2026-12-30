@@ -6,11 +6,14 @@ from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, Thread
 from urllib.parse import parse_qs, urlparse
 
 CODE = "123456"
+# The P-256 base point, as a stand-in for the server's public push key: any real point will do.
+PUSH_KEY = "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU"
 
 
 class Store:
     def __init__(self):
         self.rows, self.lock, self.last, self.mail, self.down = {}, threading.Lock(), datetime.now(timezone.utc), [], False
+        self.users, self.asked, self.replies, self.pushes, self.subs, self.plans = {}, [], [], [], {}, {}   # pAIge and reminders
 
     def now(self):  # always later than the last one handed out
         self.last = max(datetime.now(timezone.utc), self.last + timedelta(microseconds=1))
@@ -48,6 +51,7 @@ def make(store):
 
         def session(self, email):
             uid = str(uuid.uuid5(uuid.NAMESPACE_DNS, email.lower()))
+            store.users[uid] = email
             return {"access_token": f"at:{uid}:{uuid.uuid4()}", "refresh_token": f"rt:{email}", "expires_in": 3600, "user": {"id": uid, "email": email}}
 
         def do_POST(self):
@@ -65,6 +69,28 @@ def make(store):
                 return self.send(200, self.session(b["refresh_token"][3:])) if str(b.get("refresh_token", "")).startswith("rt:") else self.send(400, {"msg": "Invalid Refresh Token"})
             if u.path == "/auth/v1/logout":
                 return self.send(204)
+            if u.path.startswith("/functions/v1/"):
+                uid = self.who()
+                if not uid:
+                    return self.send(401, {"ok": False, "error": "Sign in again."})
+                if u.path.endswith("/paige"):
+                    store.asked.append(b)
+                    r = store.replies.pop(0) if store.replies else {"ok": True, "text": "You have a couple of things left today.", "left": 39}
+                    return self.send(200, r if isinstance(r, dict) else {"ok": True, "text": r, "left": 39 - len(store.asked)})
+                store.pushes.append((uid, b))
+                act, mine = b.get("action"), store.subs.setdefault(uid, set())
+                if act == "key":
+                    return self.send(200, {"ok": True, "key": PUSH_KEY})
+                if act == "sub":
+                    mine.add(b["endpoint"])
+                elif act == "unsub":
+                    mine.discard(b["endpoint"])
+                elif act == "plan":
+                    store.plans[uid] = b["items"]
+                    return self.send(200, {"ok": True, "saved": len(b["items"]), "devices": len(mine)})
+                elif act == "test" and not mine:
+                    return self.send(200, {"ok": False, "error": "No device could be reached."})
+                return self.send(200, {"ok": True, "devices": len(mine), "here": b.get("endpoint") in mine})
             if u.path == "/rest/v1/items":
                 uid = self.who()
                 if not uid:
@@ -95,9 +121,17 @@ def make(store):
             uid = self.who()
             if not uid:
                 return self.send(401, {"message": "JWT expired"})
-            since = when(q["synced_at"][0][4:])
+            since = when(q["synced_at"][0][4:]) if "synced_at" in q else None
+            kind, like = q.get("kind", [""])[0], q.get("id", [""])[0]
+
+            def fits(r):   # the few filters the app uses: kind=eq.x, kind=neq.x, id=like.prefix*
+                if kind.startswith("eq.") and r["kind"] != kind[3:] or kind.startswith("neq.") and r["kind"] == kind[4:]:
+                    return False
+                if like.startswith("like.") and not (like.endswith("*") and r["id"].startswith(like[5:-1])):
+                    return False
+                return since is None or r["synced_at"] >= since
             with store.lock:
-                rows = sorted((r for r in store.rows.get(uid, {}).values() if r["synced_at"] >= since), key=lambda r: (r["synced_at"], r["id"]))
+                rows = sorted((r for r in store.rows.get(uid, {}).values() if fits(r)), key=lambda r: (r["synced_at"], r["id"]))
             off, lim = int(q.get("offset", ["0"])[0]), int(q.get("limit", ["500"])[0])
             self.send(200, [{**r, "edited_at": r["edited_at"].isoformat(), "synced_at": r["synced_at"].isoformat()} for r in rows[off:off + lim]])
 

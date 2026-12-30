@@ -5,6 +5,7 @@ import { ic, sticker } from "../icons.js";
 import { lay } from "../layout.js";
 import { S, btn, empty, esc, field, round, title, tools } from "../ui.js";
 import { dayFacts, doneOn, leaves } from "./parts.js";
+import { scrapView } from "./scrap.js";
 
 export const locks = () => all("lock");
 export const isOpen = () => Object.keys(S.jr.keys).length > 0;
@@ -44,13 +45,14 @@ function editor(p) {
     ${got.length || mood ? `<div class="deco" aria-hidden="true">${mood ? cat(mood) : ""}${got.slice(0, 8).map((t) => sticker(t.id + day, 34, false)).join("")}</div>` : ""}
     <fieldset class="good"><legend>Three good things</legend>${[0, 1, 2].map((i) => `<label><span class="sr">Good thing ${i + 1}</span><b aria-hidden="true">${i + 1}</b><input id="g${i}-${esc(p.id)}" data-jr="good" data-i="${i}" value="${esc(good[i] || "")}" maxlength="300" autocomplete="off"></label>`).join("")}</fieldset>
     <textarea class="write" id="jr-${esc(p.id)}" data-jr="text" aria-label="Journal page" placeholder="How was today?">${esc(p.text || "")}</textarea>
-    <div class="btns">${facts.length ? btn("jr-facts", "Bring in my day", "line") : ""}${lay === "one" ? btn("jr-close", "Done") : ""}${btn("jr-delete", "Delete page", "quiet")}</div></article>`;
+    ${p.art ? scrapView(p) : ""}
+    <div class="btns">${p.art ? "" : btn("scrap-add", `${ic("image", 18)} Make it a scrapbook page`, "line")}${facts.length ? btn("jr-facts", "Bring in my day", "line") : ""}${lay === "one" ? btn("jr-close", "Done") : ""}${btn("jr-delete", "Delete page", "quiet")}</div></article>`;
 }
 
 function list() {
   const pages = readable(), t = today(), mine = pages.find((p) => p.day === t), more = locks().filter((l) => !S.jr.keys[l.id]).length;
   const row = (p) => {
-    const first = (p.text || "").trim().split("\n")[0] || (p.good || []).filter(Boolean)[0] || "Empty page", mood = moodOn(p.day);
+    const first = (p.text || "").trim().split("\n")[0] || (p.good || []).filter(Boolean)[0] || (p.art && p.art.length ? "A scrapbook page" : "Empty page"), mood = moodOn(p.day);
     return `<li data-key="r${esc(p.id)}"><button type="button" data-act="jr-open" data-id="${esc(p.id)}"${S.jr.open === p.id ? ' aria-current="true"' : ""}>${mood ? `<span class="who" aria-hidden="true">${cat(mood)}</span>` : ""}<span class="txt"><b>${dayName(p.day)}</b><small class="clip">${esc(first)}</small></span></button></li>`;
   };
   return `${mine && lay !== "one" ? "" : btn("jr-today", mine ? "Open today’s page" : "Write today’s page", "big")}

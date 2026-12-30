@@ -1,6 +1,6 @@
-import { addDays, fmtTime, fromHhmm, midSentence, monthDays, monthOf, nowMin, shiftMonth, today } from "./dates.js";
+import { addDays, fmtTime, fromHhmm, hhmm, midSentence, monthDays, monthOf, nowMin, shiftMonth, today } from "./dates.js";
 import { catchUp, isDone, leftOver, parseQuick } from "./plan.js";
-import { all, disk, get, items, keyRing, load, logsOf, newId, onChange, patch, put, remove, restore, saveUi, setPrefs, ui } from "./store.js";
+import { all, disk, get, items, keyRing, load, logsOf, newId, onChange, patch, prefs, put, remove, restore, saveUi, setPrefs, ui } from "./store.js";
 import { ic } from "./icons.js";
 import { applyTheme } from "./theme.js";
 import { lay, readLayout, watchLayout } from "./layout.js";
@@ -9,6 +9,11 @@ import { onSync, run as syncNow, signOut, soon, sync } from "./sync.js";
 import { morph } from "./morph.js";
 import { COLORS, isSet, presetOf } from "./trackers.js";
 import { changePass, freshCode, makeLock, openLock, seal, unseal } from "./lock.js";
+import { check, contextOf, readReply } from "./paige.js";
+import { remindOf } from "./nudges.js";
+import { PUSH } from "./push.js";
+import { addBlob, readBlob, tidy } from "./blobs.js";
+import { SIZES, TAPES } from "./views/scrap.js";
 import { $, S, bubble, btn, esc } from "./ui.js";
 import { dayFacts, leaves, tasks } from "./views/parts.js";
 import { todayView } from "./views/today.js";
@@ -33,13 +38,13 @@ function render() {
   const tab = ([id, icon, name]) => `<button type="button" class="tab t-${id}" data-act="tab" data-tab="${id}"${S.tab === id ? ' aria-current="page"' : ""}><span>${ic(icon, 21)}</span>${name}</button>`;
   morph($("#app"), `<main class="page ${v.cls || ""}" data-key="${S.tab}${S.leaf && S.tab === "pages" ? S.leaf : ""}${S.tab === "journal" ? S.jr.open || "" : ""}">${body}</main>
     <nav class="nav" data-key="nav" aria-label="Sections">${TABS.slice(0, 2).map(tab).join("")}<button type="button" class="add" data-act="new" aria-label="Add something">${ic("plus", 26, 3)}</button>${TABS.slice(2).map(tab).join("")}</nav>`);
-  S.popped = ""; grow(); clearPill();
+  S.popped = ""; grow(); clearPill(); loadPics();
   if (S.sheet) drawSheet();
 }
 /** Closed Duo: a block that would start just above the bottom of the clock pill starts below it instead, at full width. */
 function clearPill() {
   if (!document.documentElement.hasAttribute("data-fold")) return;
-  for (const el of document.querySelectorAll(".page > *, :is(.pane, .full, .notes, .group, .todos, .jobs, .jarlist) > *")) {
+  for (const el of document.querySelectorAll(".page > *, :is(.pane, .full, .notes, .group, .todos, .jobs, .jarlist, .leafpage) > *")) {
     const y = el.getBoundingClientRect().top + scrollY;
     if (y >= 250) break;
     if (y > 204) el.classList.add("under");
@@ -50,13 +55,14 @@ function grow() { for (const t of document.querySelectorAll("textarea.write, tex
 
 /* ---------- sheets ---------- */
 let opener = null;
-const NAMES = { task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
+const NAMES = { sticker: "Stickers", words: "Words", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
 function sheet(kind, x = {}) {
   if (!S.sheet) opener = document.activeElement;
   S.sheet = { kind, ...x, was: x.f && JSON.stringify(x.f) }; drawSheet(true);
 }
 function drawSheet(fresh) {
-  const el = $("#sheet"), x = S.sheet; if (!x) { morph(el, ""); document.body.classList.remove("held"); return; }
+  const el = $("#sheet"), x = S.sheet; if (!x) { morph(el, ""); document.body.classList.remove("held"); delete document.body.dataset.sheet; return; }
+  document.body.dataset.sheet = x.kind;
   morph(el, `<div class="shade" data-act="shade" data-key="shade"></div><section class="sheet" data-key="sheet-${x.kind}" role="dialog" aria-modal="true" aria-label="${NAMES[x.kind]}" tabindex="-1">${SHEETS[x.kind](x)}</section>`);
   document.body.classList.add("held"); grow();
   if (fresh) { const box = $(".sheet", el), first = x.f && !x.id && $("input", box); box.scrollTop = 0; (first && x.kind !== "gallery" ? first : box).focus({ preventScroll: true }); }
@@ -115,7 +121,7 @@ async function readPages() {
   for (const x of [...items.values()]) {
     if (x.kind !== "page" || x.deleted) continue; seen.add(x.id);
     const key = jr.keys[x.data.l], have = jr.pages.get(x.id); if (!key || (have && (have.at >= x.at || have.dirty))) continue;
-    try { const p = await unseal(key, x.id, x.data); if (!jr.keys[x.data.l]) return; jr.pages.set(x.id, { ...p, l: x.data.l, at: x.at }); moved = true; } catch (e) { /* a damaged page stays closed rather than stopping the rest */ }
+    try { const p = await unseal(key, x.id, x.data); if (!jr.keys[x.data.l]) return; jr.pages.set(x.id, { ...p, l: x.data.l, at: x.at }); moved = true; tidy(x.id, photosOf(p)).catch(() => {}); } catch (e) { /* a damaged page stays closed rather than stopping the rest */ }
   }
   for (const [id, p] of [...jr.pages]) if (!seen.has(id) && !p.fresh && !p.dirty) { jr.pages.delete(id); if (jr.open === id) jr.open = null; moved = true; }
   if (moved) render();
@@ -128,26 +134,162 @@ function jrSave() {
     for (const [id, p] of jr.pages) {
       if (!p.dirty) continue; p.dirty = false; p.fresh = false;
       const key = jr.keys[p.l]; if (!key) continue;
-      const locked = await seal(key, id, { day: p.day, text: p.text, good: p.good, made: p.made });
+      const locked = await seal(key, id, { day: p.day, text: p.text, good: p.good, made: p.made, ...(p.art ? { art: p.art } : {}) });
       put("page", id, { l: p.l, ...locked }); p.at = items.get(id).at; if (!p.dirty) jrSay("Saved");
+      await tidy(id, photosOf(p));
     }
   }).catch(() => jrSay("Couldn’t save. Keep this page open and try again."));
   return jrLine;
 }
-function jrOpen(id) { jrDrop(); jr.open = id; jr.state = ""; render(); topOf(); }
+function jrOpen(id) { jrDrop(); jr.open = id; jr.state = ""; A.sel = A.tool = null; render(); topOf(); }
 function jrDrop() { const p = jr.pages.get(jr.open); if (p && p.fresh && !p.dirty) jr.pages.delete(jr.open); } // opened but never written in
 function jrStart(day) {
   const old = [...jr.pages].find(([, p]) => p.day === day); if (old) return jrOpen(old[0]);
   const id = newId(), l = locks().map((x) => x.id).find((x) => jr.keys[x]); jrDrop();
-  jr.pages.set(id, { day, text: "", good: ["", "", ""], made: Date.now(), l, at: 0, fresh: true }); jr.open = id; jr.state = ""; render(); topOf();
+  jr.pages.set(id, { day, text: "", good: ["", "", ""], made: Date.now(), l, at: 0, fresh: true }); jr.open = id; jr.state = ""; A.sel = A.tool = null; render(); topOf();
 }
 async function jrLock(quiet) {
-  await jrSave(); jr.keys = {}; jr.pages = new Map(); jr.open = null; jr.state = ""; jr.err = ""; jr.code = "";
+  await jrSave(); jr.keys = {}; jr.pages = new Map(); jr.open = null; jr.state = ""; jr.err = ""; jr.code = ""; dropPics();
   if (ui.stay) { ui.stay = false; saveUi(); } keyRing.clear().catch(() => {}); render(); if (!quiet) toast("Locked");
 }
 async function jrStay() { if (!ui.stay || isOpen()) return; for (const l of locks()) { try { const k = await keyRing.get(l.id); if (k) jr.keys[l.id] = k; } catch (e) { /* ask for the passphrase instead */ } } if (isOpen()) { render(); readPages(); } }
 /** Runs something slow and says so on the button. Two frames first, so the screen shows it before the phone gets busy. */
 async function busy(x, fn) { x.busy = true; render(); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); try { await fn(); } finally { x.busy = false; render(); } }
+
+/* ---------- the scrapbook ---------- */
+const A = jr.art, cur = () => jr.pages.get(jr.open);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), turned = (r) => ((((r + 180) % 360) + 360) % 360) - 180;
+const picked = () => { const p = cur(); return (p && p.art && p.art.find((e) => e.id === A.sel && e.k !== "ink")) || null; };
+function photosOf(p) { return new Set((p.art || []).filter((e) => e.k === "photo").map((e) => e.b)); }
+function artEdit(p) { jrEdit(p); render(); }
+function addPiece(more) {
+  const p = cur(); if (!p || !p.art) return;
+  const n = p.art.filter((e) => e.k !== "ink").length; if (n >= 40) return toast("This page is full. Take something off to add more.");
+  const id = newId().slice(0, 8);
+  p.art = [...p.art, { id, x: 500, y: 360 + (n % 6) * 80, w: SIZES[more.k][2], r: Math.round(Math.random() * 10 - 5), ...more }];
+  A.sel = id; A.tool = null; artEdit(p);
+}
+/** Photos are made smaller before they're scrambled and kept: 1280 across at most, and light enough to sync on a phone. */
+async function shrink(file) {
+  let img = null;
+  try { img = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (e) { /* read it the long way instead */ }
+  if (!img) img = await new Promise((yes, no) => { const i = new Image(), u = URL.createObjectURL(file); i.onload = () => { URL.revokeObjectURL(u); yes(i); }; i.onerror = () => { URL.revokeObjectURL(u); no(new Error("not a picture")); }; i.src = u; });
+  const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height, k = Math.min(1, 1280 / Math.max(iw, ih)), w = Math.max(1, Math.round(iw * k)), h = Math.max(1, Math.round(ih * k));
+  const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+  for (const q of [0.82, 0.68, 0.52, 0.38]) { const b = await new Promise((r) => c.toBlob(r, "image/jpeg", q)); if (b && (b.size <= 380000 || q === 0.38)) return { bytes: new Uint8Array(await b.arrayBuffer()), ar: Math.round((h / w) * 1000) / 1000 }; }
+  throw new Error("not a picture");
+}
+async function addPhoto(file) {
+  const p = cur(), key = p && jr.keys[p.l], page = jr.open; if (!file || !key || !p.art) return;
+  if (photosOf(p).size >= 12) return toast("A page holds 12 photos. Take one off to add another.");
+  toast("Adding your photo…");
+  try {
+    const { bytes, ar } = await shrink(file), id = await addBlob(key, page, bytes);
+    if (jr.open !== page || !jr.keys[p.l]) return;     // they left the page, or locked up, while it was being made ready
+    jr.pics.set(id, URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })));
+    addPiece({ k: "photo", b: id, ar }); toast("Photo added");
+  } catch (e) { toast("That photo couldn’t be added. Try another one."); }
+}
+/** Opens the photos the page on screen asked for. Each is unscrambled once and kept until the journal locks. */
+function loadPics() {
+  const p = cur(); if (!p || !jr.need.size) return; const page = jr.open, key = jr.keys[p.l];
+  for (const id of [...jr.need]) {
+    jr.need.delete(id); if (jr.pics.has(id) || !key) continue; jr.pics.set(id, "wait");
+    readBlob(key, id, page).then((b) => (b ? URL.createObjectURL(new Blob([b], { type: "image/jpeg" })) : "gone"), () => "gone").then((v) => {
+      if (jr.pics.get(id) === "wait") { jr.pics.set(id, v); render(); } else if (v !== "gone") URL.revokeObjectURL(v);
+    });
+  }
+}
+function dropPics() { for (const v of jr.pics.values()) if (v.startsWith("blob:")) URL.revokeObjectURL(v); jr.pics.clear(); jr.need.clear(); A.sel = A.tool = null; }
+const retryPics = () => { let any = false; for (const [k, v] of [...jr.pics]) if (v === "gone") { jr.pics.delete(k); any = true; } return any; };
+
+// Moving things with a finger. A tap picks a thing; once it's picked, one finger drags it and two fingers size and turn it.
+let grab = null; const fingers = new Map();
+const unit = (e, box) => [Math.round(((e.clientX - box.left) / box.width) * 1000), Math.round(((e.clientY - box.top) / box.width) * 1000)];
+const pathOf = (pts) => "M" + pts.map((q) => q.join(" ")).join("L");
+const span = () => { const [a, b] = [...fingers.values()]; return { d: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, a: (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI }; };
+function place(e) {
+  const n = document.querySelector(`#spage [data-el="${e.id}"]`); if (!n) return;
+  n.style.left = e.x / 10 + "%"; n.style.top = e.y / 13 + "%"; n.style.transform = `translate(-50%,-50%) rotate(${e.r || 0}deg)`;
+  if (e.k === "text") n.style.fontSize = e.w / 10 + "cqw"; else n.style.width = e.w / 10 + "%";
+}
+document.addEventListener("pointerdown", (e) => {
+  const pageEl = e.target.closest ? e.target.closest("#spage") : null, p = cur(); if (!pageEl || !p || !p.art) return;
+  const box = pageEl.getBoundingClientRect(), hold = () => { e.preventDefault(); try { pageEl.setPointerCapture(e.pointerId); } catch (x) { /* fine without it */ } };
+  if (A.tool === "draw") { if (!grab) { hold(); grab = { kind: "ink", pid: e.pointerId, box, pts: [unit(e, box)] }; } return; }
+  const node = e.target.closest("[data-el]"), sel = picked();
+  if (sel) {
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (fingers.size === 2) { hold(); const s = span(); grab = { kind: "pinch", el: sel, d0: s.d, a0: s.a, w0: sel.w, r0: sel.r || 0 }; return; }
+    if (node && node.dataset.el === sel.id) { hold(); const [ux, uy] = unit(e, box); grab = { kind: "move", el: sel, box, dx: sel.x - ux, dy: sel.y - uy }; return; }
+  }
+  grab = { kind: "tap", id: node ? node.dataset.el : null, x: e.clientX, y: e.clientY };
+});
+document.addEventListener("pointermove", (e) => {
+  const g = grab; if (!g) return;
+  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (g.kind === "ink" && e.pointerId === g.pid) {
+    const pt = unit(e, g.box), last = g.pts[g.pts.length - 1];
+    if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) >= 8 && g.pts.length < 250) { g.pts.push([clamp(pt[0], 0, 1000), clamp(pt[1], 0, 1300)]); const live = $("#ink-live"); if (live) live.setAttribute("d", pathOf(g.pts)); }
+  } else if (g.kind === "move") { const [ux, uy] = unit(e, g.box); g.el.x = clamp(ux + g.dx, 0, 1000); g.el.y = clamp(uy + g.dy, 0, 1300); g.moved = true; place(g.el); }
+  else if (g.kind === "pinch" && fingers.size === 2) { const s = span(), [lo, hi] = SIZES[g.el.k]; g.el.w = Math.round(clamp(g.w0 * (s.d / g.d0), lo, hi)); g.el.r = Math.round(turned(g.r0 + s.a - g.a0)); g.moved = true; place(g.el); }
+});
+function letGo(e) {
+  fingers.delete(e.pointerId); const g = grab, p = cur(); if (!g || (g.kind === "ink" && e.pointerId !== g.pid)) return;
+  grab = null;
+  if (g.kind === "ink") {
+    const live = $("#ink-live"); if (live) live.setAttribute("d", ""); if (!p || !p.art || e.type === "pointercancel") return;
+    if (JSON.stringify(p.art).length > 70000 || p.art.filter((x) => x.k === "ink").length >= 60) return toast("This page is full of doodles. Start a new page for more.");
+    const pts = g.pts.length > 1 ? g.pts : [g.pts[0], [g.pts[0][0] + 1, g.pts[0][1] + 1]];   // a tap leaves a dot
+    p.art = [...p.art, { id: newId().slice(0, 8), k: "ink", c: A.ink, sw: A.sw, d: pathOf(pts) }]; return artEdit(p);
+  }
+  if (g.kind === "tap") { if (e.type === "pointerup" && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 10 && g.id !== A.sel) { A.sel = g.id; render(); } return; }
+  if (g.moved && p) artEdit(p);
+}
+document.addEventListener("pointerup", letGo); document.addEventListener("pointercancel", letGo);
+
+/* ---------- pAIge ---------- */
+const pg = S.pg, PG = "almanac.paige";
+const planner = () => ({ tasks: tasks(), ideas: all("idea"), leaves: leaves(), logsOf, entries: all("entry"), jars: all("jar"), coins: all("coin") });
+const pgKeep = () => { try { localStorage.setItem(PG, JSON.stringify({ uid: CLOUD.s && CLOUD.s.uid, msgs: pg.msgs.slice(-30) })); } catch (e) { /* the chat just won't be there next time */ } };
+function pgLoad() { try { const j = JSON.parse(localStorage.getItem(PG)); pg.msgs = j && CLOUD.on() && j.uid === CLOUD.s.uid && Array.isArray(j.msgs) ? j.msgs : []; } catch (e) { pg.msgs = []; } }
+const pgDraw = () => { if (S.sheet && S.sheet.kind === "paige") { drawSheet(); const box = $(".sheet"); if (box) box.scrollTop = box.scrollHeight; } };
+async function pgSend(q) {
+  q = String(q || "").trim(); if (!q || pg.busy) return;
+  // The box is set by hand: the page updater leaves a box alone while it's being typed in.
+  const box = (v) => { S.drafts.paige = v; const el = $("#q-paige"); if (el) el.value = v; };
+  pg.msgs.push({ role: "user", text: q }); pg.busy = true; pg.err = ""; box(""); pgDraw();
+  const d = planner(), day = today(), back = (why) => { pg.msgs.pop(); box(q); pg.err = why; };
+  try {
+    const j = await CLOUD.fn("paige", { messages: pg.msgs.slice(-12).map((m) => ({ role: m.role, content: m.raw || m.text })), context: contextOf(d, day, nowMin()), tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    if (j && j.left != null) pg.left = j.left;
+    if (j && j.ok) { const r = readReply(j.text, d, day); pg.msgs.push({ role: "assistant", text: r.text || "Here’s what I’d change.", raw: j.text, acts: r.acts }); }
+    else back((j && j.error) || "I couldn’t answer that. Try again.");
+  } catch (e) { back(e.status === 401 ? "Sign in again and I can answer." : e.status >= 500 ? "The server is having trouble. Try again in a minute." : /fetch|network|load failed/i.test(e.message) ? "I can’t reach the server. Check your connection and try again." : e.message); }
+  pg.busy = false; pgKeep(); pgDraw();
+}
+/** Makes one change pAIge proposed. It's checked again first, because the plan may have changed since she wrote it. Returns its undo. */
+function pgApply(was) {
+  const a = check(was.do === "move" || was.do === "task" || was.do === "bill" ? { ...was, time: was.time == null ? null : hhmm(was.time) } : was.do === "log" ? { ...was, value: was.value } : was, planner(), today());
+  if (!a) return null;
+  const id = newId(), now = Date.now();
+  if (a.do === "task" || a.do === "bill") { put("task", id, { title: a.title, notes: a.notes, cat: a.cat, date: a.date, time: a.time, dur: a.dur, repeat: a.repeat, amount: a.amount, made: now }); return () => remove(id); }
+  if (a.do === "idea") { put("idea", id, { title: a.title, notes: a.notes, made: now }); return () => remove(id); }
+  if (a.do === "move") return move([{ id: a.id, date: a.date, time: a.time, from: a.from }]);
+  if (a.do === "log") { const old = logsOf(a.tracker)[a.day]; setLog(a.tracker, a.day, a.value); return () => setLog(a.tracker, a.day, old ?? null); }
+  put("entry", id, { leaf: a.list, title: a.title, status: 0, made: now }); return () => remove(id);
+}
+function pgDo(i, ks) {
+  const m = pg.msgs[i], undo = [], done = []; if (!m || !m.acts) return;
+  for (const k of ks) { const a = m.acts[k]; if (!a || a.did) continue; const u = pgApply(a); if (u) { a.did = true; undo.push(u); done.push(a); } else a.gone = true; }
+  m.acts = m.acts.filter((a) => !a.gone); pgKeep(); pgDraw();
+  if (!done.length) return toast("That one doesn’t fit your planner anymore.");
+  toast(done.length === 1 ? "Done" : `Done. ${done.length} changes made.`, () => { undo.forEach((u) => u()); done.forEach((a) => { a.did = false; }); pgKeep(); pgDraw(); });
+}
+
+/* ---------- reminders ---------- */
+async function remind(x, fn) { x.rbusy = true; x.rerr = ""; drawSheet(); try { await fn(); } catch (e) { x.rerr = /fetch|network|load failed/i.test(e.message) ? "Can’t reach the server. Check your connection and try again." : e.message; } x.rbusy = false; if (S.sheet === x) drawSheet(); }
+function go(where) { if (where !== "today") return; if (S.sheet) close(); S.tab = "today"; S.day = today(); S.leaf = null; render(); topOf(); }
 
 /* ---------- what each button does ---------- */
 const ACT = {
@@ -188,7 +330,12 @@ const ACT = {
   "f-status"(d) { S.sheet.f.status = +d.v; drawSheet(); }, "f-way"(d) { S.sheet.f.way = d.v; drawSheet(); },
   del() { const { id, kind } = S.sheet, gone = kind === "jar" ? [id, ...all("coin").filter((c) => c.jar === id).map((c) => c.id)] : kind === "job" ? [id, ...all("did").filter((x) => x.job === id).map((x) => x.id)] : [id]; gone.forEach(remove); close(); toast("Deleted", () => gone.forEach(restore)); },
   skip() { const { id, day } = S.sheet, skip = get(id).skip || {}; patch(id, { skip: { ...skip, [day]: true } }); close(); toast("Skipped", () => patch(id, { skip })); },
-  close, settings() { sheet("settings"); }, paige() { sheet("paige"); }, gallery() { ui.welcomed = true; saveUi(); sheet("gallery", { f: { name: "", type: "yes", look: "vine", unit: "", goal: "" } }); },
+  close, settings() { sheet("settings"); }, paige() { sheet("paige"); pgDraw(); },
+  "pg-ask"(d) { pgSend(d.q); }, "pg-do"(d) { pgDo(+d.i, [+d.k]); }, "pg-all"(d) { const m = pg.msgs[+d.i]; if (m && m.acts) pgDo(+d.i, m.acts.map((_, k) => k)); },
+  "pg-new"() { pg.msgs = []; pg.err = ""; pgKeep(); drawSheet(); },
+  "remind-on"() { const x = S.sheet; remind(x, async () => { await PUSH.enable(); setPrefs({ remind: { ...remindOf(prefs()), on: true } }); await PUSH.plan(true); await PUSH.test(); toast("Reminders are on. A test is on its way."); }); },
+  "remind-off"() { const x = S.sheet; remind(x, async () => { await PUSH.disable(); const s = await CLOUD.fn("push", { action: "status" }).catch(() => null); if (s && s.devices === 0) { setPrefs({ remind: { ...remindOf(prefs()), on: false } }); await PUSH.plan(true).catch(() => {}); } toast("Reminders are off on this phone."); }); },
+  "remind-test"() { const x = S.sheet; remind(x, async () => { const j = await PUSH.test(); if (j && j.ok === false) throw new Error(j.error); toast("Sent. It should arrive in a moment."); }); }, gallery() { ui.welcomed = true; saveUi(); sheet("gallery", { f: { name: "", type: "yes", look: "vine", unit: "", goal: "" } }); },
   welcomed() { ui.welcomed = true; saveUi(); render(); },
   shade() { const x = S.sheet; if (x.f && x.kind !== "gallery" && JSON.stringify(x.f) !== x.was) return toast("Save it, or tap the X to leave without saving."); close(); },
   shift() { const t = today(), list = catchUp(tasks(), t, nowMin()).map((m) => ({ ...m, from: t })); if (S.sheet) close(); const u = move(list), over = list.filter((m) => m.date !== t).length; toast(over ? `Shifted. ${over} moved to tomorrow.` : "Shifted the rest of today", u); },
@@ -229,10 +376,33 @@ const ACT = {
   coin(d) { const j = get(d.id); sheet("coin", { name: j.name, jar: j.id, f: { amount: "", way: "in" } }); },
   "coin-del"(d) { remove(d.id); toast("Removed", () => restore(d.id)); },
 
+  "scrap-add"() { const p = cur(); if (!p || p.art) return; p.art = []; artEdit(p); const s = $(".scrap"); if (s) s.scrollIntoView({ block: "nearest" }); },
+  "scrap-tool"(d) {
+    const p = cur(); if (!p || !p.art) return;
+    if (d.v === "sticker") return sheet("sticker");
+    if (d.v === "words") return sheet("words", { f: { t: "", f: "brush", c: "butter" } });
+    if (d.v === "tape") return addPiece({ k: "tape", c: TAPES[p.art.filter((e) => e.k === "tape").length % TAPES.length], r: -6 });
+    A.tool = d.v === "draw" ? "draw" : null; A.sel = null; render();
+  },
+  "scrap-sticker"(d) { close(); addPiece({ k: "sticker", s: d.s }); },
+  "el-size"(d) { const e = picked(); if (!e) return; const [lo, hi] = SIZES[e.k]; e.w = Math.round(clamp(e.w * (+d.n > 0 ? 1.18 : 1 / 1.18), lo, hi)); artEdit(cur()); },
+  "el-turn"(d) { const e = picked(); if (!e) return; e.r = turned((e.r || 0) + +d.n); artEdit(cur()); },
+  "el-front"() { const p = cur(), e = picked(); if (!e) return; p.art = [...p.art.filter((x) => x !== e), e]; artEdit(p); },
+  "el-color"(d) { const e = picked(); if (!e) return; e.c = d.v; artEdit(cur()); },
+  "el-words"() { const e = picked(); if (e) sheet("words", { id: e.id, f: { t: e.t, f: e.f || "brush", c: e.c || "" } }); },
+  "el-del"() {
+    const p = cur(), e = picked(); if (!e) return; const i = p.art.indexOf(e); p.art = p.art.filter((x) => x !== e); A.sel = null; artEdit(p);
+    toast("Taken off the page", () => { if (cur() !== p) return; p.art = [...p.art.slice(0, i), e, ...p.art.slice(i)]; artEdit(p); });
+  },
+  "ink-color"(d) { A.ink = d.v; render(); }, "ink-size"(d) { A.sw = +d.v; render(); },
+  "ink-undo"() { const p = cur(), i = p.art.map((e) => e.k).lastIndexOf("ink"); if (i < 0) return; p.art = p.art.filter((_, k) => k !== i); artEdit(p); },
   "jr-today"() { jrStart(today()); }, "jr-yesterday"() { jrStart(addDays(today(), -1)); },
   "jr-open"(d) { jrOpen(d.id); }, "jr-close"() { jrSave(); jrDrop(); jr.open = null; render(); topOf(); }, "jr-lock"() { if (S.sheet) close(); jrLock(); },
   "jr-facts"() { const p = jr.pages.get(jr.open), t = p.text.trimEnd(); p.text = `${t ? t + "\n\n" : ""}${dayFacts(p.day).join("\n")}\n`; const el = $("textarea.write"); if (el) el.value = p.text; jrEdit(p); grow(); if (el) el.focus(); },
-  "jr-delete"() { const id = jr.open, p = jr.pages.get(id), kept = { ...p }; jr.pages.delete(id); jr.open = null; if (items.get(id)) { remove(id); toast("Page deleted", () => { jr.pages.set(id, kept); restore(id); render(); }); } else render(); },
+  "jr-delete"() {
+    const id = jr.open, p = jr.pages.get(id), kept = { ...p }; jr.pages.delete(id); jr.open = null; tidy(id, new Set()).catch(() => {});
+    if (items.get(id)) { remove(id); toast("Page deleted", () => { jr.pages.set(id, kept); restore(id); tidy(id, photosOf(kept)).catch(() => {}); render(); }); } else render();
+  },
   async "code-copy"() { try { await navigator.clipboard.writeText(jr.code); toast("Copied"); } catch (e) { toast("Couldn’t copy. Write it down instead."); } },
   "code-done"() { const l = jr.codeFor; jr.code = ""; if (l) patch(l, { saved: true }); render(); },
   repass() { S.sheet.pass = !S.sheet.pass; S.sheet.perr = ""; drawSheet(); },
@@ -245,7 +415,7 @@ const ACT = {
   unloc() { delete ui.loc; saveUi(); applyTheme(); render(); },
   "other-email"() { S.sheet.code = false; S.sheet.err = ""; drawSheet(); },
   sync() { syncNow(); render(); }, reload() { location.reload(); },
-  async signout() { const x = S.sheet; await jrSave(); try { await signOut(); ui.stay = false; ui.welcomed = false; saveUi(); Object.assign(jr, { keys: {}, pages: new Map(), open: null, code: "" }); applyTheme(); toast("Signed out. This phone’s copy is cleared."); } catch (e) { x.err = e.message; } render(); },
+  async signout() { const x = S.sheet; await jrSave(); try { await signOut(); ui.stay = false; ui.welcomed = false; saveUi(); Object.assign(jr, { keys: {}, pages: new Map(), open: null, code: "" }); dropPics(); pg.msgs = []; pg.left = null; try { localStorage.removeItem(PG); } catch (e) { /* nothing to clear */ } applyTheme(); toast("Signed out. This phone’s copy is cleared."); } catch (e) { x.err = e.message; } render(); },
 };
 const FORM = {
   quick(form) {
@@ -263,7 +433,14 @@ const FORM = {
       const was = isDone(old, x.day); delete f.doneOn; delete f.skip; delete f.done;
       if (!f.repeat) { if (f.date === old.date) f.date = x.day; f.done = was; } else if (was) f.doneOn = { [f.date]: true };
     }
+    if (f.remind == null || f.remind === "" || f.time == null) delete f.remind; else if (f.remind !== "off") f.remind = +f.remind;
     put("task", id, { ...f, made: f.made || Date.now() }); if (x.idea) remove(x.idea); close(); toast(x.id ? "Saved" : `Added for ${midSentence(f.date)}`);
+  },
+  ask(form) { pgSend(form.elements.q.value); },
+  words() {
+    const x = S.sheet, t = x.f.t.trim().slice(0, 60), p = cur(); if (!t) return; if (!p || !p.art) return close();
+    if (!x.id) { close(); return addPiece({ k: "text", t, f: x.f.f, c: x.f.c, r: -3 }); }
+    const e = p.art.find((q) => q.id === x.id); if (e) Object.assign(e, { t, f: x.f.f, c: x.f.c }); close(); artEdit(p);
   },
   idea() { const x = S.sheet, t = x.f.title.trim(); if (!t) return; const old = x.id && get(x.id); put("idea", x.id || newId(), { title: t, notes: x.f.notes || "", made: old ? old.made : Date.now() }); close(); toast("Saved"); },
   own() {
@@ -321,8 +498,17 @@ document.addEventListener("input", (e) => {
   const x = S.sheet; if (x && t.name === "email") x.email = t.value;
   if (x && x.f && t.name && t.closest(".sheet")) { x.f[t.name] = d.as === "time" ? fromHhmm(t.value) : t.value; if (d.live) drawSheet(); }
 });
-document.addEventListener("change", (e) => { const d = e.target.dataset; if (d.note) { clearTimeout(noteTimers[d.note + d.day]); setLog(d.note, d.day, e.target.value.trim() ? e.target.value : null); } if (d.jr) jrSave(); });
+document.addEventListener("change", (e) => { const d = e.target.dataset;
+  if (e.target.id === "scrap-file") { const f = e.target.files && e.target.files[0]; e.target.value = ""; addPhoto(f); return; }
+  if (d.remind) { const v = e.target.value; setPrefs({ remind: { ...remindOf(prefs()), [d.remind]: d.remind === "bills" ? !!v : v === "" ? null : +v } }); return; } if (d.note) { clearTimeout(noteTimers[d.note + d.day]); setLog(d.note, d.day, e.target.value.trim() ? e.target.value : null); } if (d.jr) jrSave(); });
 document.addEventListener("keydown", (e) => {
+  const el = !S.sheet && e.target.closest ? e.target.closest("#spage [data-el]") : null, p = cur();
+  if (el && p && p.art) {   // the scrapbook by keyboard: Enter picks a thing, the arrows move it
+    const it = p.art.find((x) => x.id === el.dataset.el), step = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[e.key]; if (!it) return;
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); A.sel = A.sel === it.id ? null : it.id; render(); }
+    else if (step && A.sel === it.id) { e.preventDefault(); it.x = clamp(it.x + step[0], 0, 1000); it.y = clamp(it.y + step[1], 0, 1300); artEdit(p); }
+    return;
+  }
   if (!S.sheet) return; if (e.key === "Escape") return ACT.shade();
   if (e.key === "Tab") { const f = [...document.querySelectorAll(".sheet :is(button,input,select,textarea):not([disabled])")], i = f.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); } }
 });
@@ -333,11 +519,11 @@ async function wake() { // opened again: a new day, sunset, the other device's c
   if (S.seen !== today()) { if (S.day === S.seen) S.day = today(); if (S.pick === S.seen) S.pick = today(); S.seen = today(); }
   await load();
   if (!typing() && !S.sheet) applyTheme();
-  render(); syncNow();
+  render(); syncNow(); PUSH.soon();
   fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then((r) => r.json()).then((j) => { if (j.version !== __VERSION__ && S.update !== j.version) { S.update = j.version; render(); } }).catch(() => {});
 }
-onChange((remote) => { if (remote) applyTheme(); else soon(); render(); if (isOpen()) readPages(); });
-onSync(() => { if (S.sheet && S.sheet.kind === "settings") drawSheet(); if (sync.state === "lost") render(); });
+onChange((remote) => { if (remote) applyTheme(); else soon(); render(); if (isOpen()) readPages(); PUSH.soon(); });
+onSync(() => { if (S.sheet && S.sheet.kind === "settings") drawSheet(); if (sync.state === "lost" || (sync.state === "ok" && retryPics())) render(); });
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden) { awaySince = Date.now(); jrSave(); return; }
   if (isOpen() && !ui.stay && awaySince && Date.now() - awaySince > 120000) await jrLock(true);
@@ -347,9 +533,13 @@ addEventListener("pagehide", () => { jrSave(); });
 addEventListener("online", () => syncNow());
 setInterval(() => { if (document.hidden) return; if (S.seen !== today()) wake(); else render(); syncNow(); }, 60000);
 if (history.state) history.replaceState(null, "");
-readLayout(); applyTheme();
-wake().then(jrStay);
+readLayout(); applyTheme(); pgLoad();
+wake().then(jrStay).then(() => go(location.hash.slice(1)));
 watchLayout(render);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+// The service worker keeps the app opening with no signal and shows reminders. It's told where the server is in its own address.
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "127.0.0.1")) {
+  navigator.serviceWorker.register("sw.js?u=" + encodeURIComponent(__URL__)).then((r) => PUSH.init(r)).then(() => { if (S.sheet && S.sheet.kind === "settings") drawSheet(); }).catch(() => {});
+  navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.go) go(e.data.go); });
+}

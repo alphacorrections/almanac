@@ -45,6 +45,10 @@ export async function changePass(data, secret, pass) {
 // A page is tied to its own id, so scrambled pages can't be swapped around.
 export async function seal(key, id, page) { const iv = rnd(12); return { i: b64(iv), c: b64(await S.encrypt(gcm(iv, id), key, enc.encode(JSON.stringify(page)))) }; }
 export async function unseal(key, id, x) { return JSON.parse(dec.decode(await S.decrypt(gcm(raw64(x.i), id), key, raw64(x.c)))); }
+// A photo is scrambled the same way as a page, as bytes, and tied to its own id.
+export async function sealBytes(key, id, bytes) { const iv = rnd(12); return { iv, data: new Uint8Array(await S.encrypt(gcm(iv, id), key, bytes)) }; }
+export async function unsealBytes(key, id, iv, data) { return new Uint8Array(await S.decrypt(gcm(iv, id), key, data)); }
+export { b64, raw64 };
 /** A fresh recovery code, for when the first one was never saved. The old code stops working. */
 export async function freshCode(data, secret) {
   const raw = await openRaw(data, secret); if (!raw) return null;

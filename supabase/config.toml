@@ -1,2 +1,9 @@
 # Supabase CLI settings for Almanac. Deployed by .github/workflows/supabase.yml.
 project_id = "carftlszmgdytcpmyguh"
+
+# Each function checks the caller's sign-in itself, so the gateway check is off.
+[functions.paige]
+verify_jwt = false
+
+[functions.push]
+verify_jwt = false

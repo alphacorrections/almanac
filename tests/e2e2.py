@@ -1,0 +1,471 @@
+"""The newer parts, driven in a browser against the stand-in server: pAIge, reminders, scrapbook pages.
+   python3 tests/e2e2.py            everything
+   python3 tests/e2e2.py shots      also saves pictures to tests/shots/"""
+import json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import e2e
+from e2e import audit, close, ok, quick, save, see, sign_in, snap, synced, tab, text, toast, uid_of
+from kit import DAY, NIGHT, phone, run
+
+ME = "nanda@example.com"
+FAKE_PUSH = """(() => { let sub = null;
+  PushManager.prototype.subscribe = async function () { sub = sub || { endpoint: 'https://push.example/dev-' + Math.random().toString(36).slice(2), unsubscribe: async () => { sub = null; return true; } }; return sub; };
+  PushManager.prototype.getSubscription = async function () { return sub; };
+  Object.defineProperty(Notification, 'permission', { get: () => 'granted' }); })();   // the test browser says "denied" even after allowing"""
+
+
+def start(b, size="fold", email=ME, push=False, at=DAY):
+    p = phone(b, size, at)
+    if push:
+        p.context.grant_permissions(["notifications"])
+        p.context.add_init_script(FAKE_PUSH)
+        p.reload()
+        p.wait_for_selector(".nav")
+    sign_in(p, email)
+    ok(synced(p), f"signed in as {email}")
+    close(p)
+    return p
+
+
+def ask(p, words):
+    p.fill("#q-paige", words)
+    p.press("#q-paige", "Enter")
+
+
+def paige(b, store):
+    p = phone(b)
+    p.click(".top [data-act=paige]")
+    ok(see(p, ".sheet", "Sign in and we can chat") and not p.query_selector("#q-paige"), "signed out, pAIge says to sign in and shows no chat box")
+    close(p)
+    p.context.close()
+
+    p = start(b)
+    quick(p, "task", "Laundry at 4pm")
+    quick(p, "task", "Call mom")
+    p.click('.todo:has-text("Call mom") .tick')
+    tab(p, "pages")
+    p.click("[data-act=gallery]")
+    p.wait_for_selector(".sheet .gal")
+    for lid in ("leaf.sleep", "leaf.mood", "leaf.movies"):
+        p.click(f'li[data-key="g{lid}"] [data-act=leaf-add]')
+    close(p)
+    tab(p, "today")
+    p.click(".top [data-act=paige]")
+    ok(see(p, ".sheet .bubble", "1 left today") and p.query_selector_all(".tips .chip").__len__() == 4, "pAIge opens with where the day stands and four things to ask", text(p, ".sheet"))
+    audit(p, "pAIge, nothing asked yet")
+    snap(p, "70-paige-hello")
+
+    store.replies.append("You have **Laundry** at 4:00 PM.\n\n- First, start the wash\n- Then fold\n\nWant it later?")
+    p.click('.tips .chip:has-text("Plan my day")')
+    ok(see(p, ".said .talk", "start the wash"), "a tapped suggestion is asked and answered")
+    sent = store.asked[-1]
+    ok(sent["messages"] == [{"role": "user", "content": "Plan my day"}] and sent["tz"] == "America/New_York", "the question goes with the time zone", str(sent["messages"]))
+    c = sent["context"]
+    ok(c["today"] == "2026-12-29" and c["now"] == "2:30 PM" and [t["title"] for t in c["todos"]] == ["Laundry", "Call mom"] and c["todos"][0]["time"] == "16:00" and c["todos"][1].get("done") is True, "with today's plan as it stands", json.dumps(c["todos"]))
+    ok({t["id"] for t in c["trackers"]} == {"leaf.sleep", "leaf.mood"} and c["lists"][0]["id"] == "leaf.movies", "and the trackers and lists")
+    ok(p.query_selector(".said .talk b").inner_text() == "Laundry" and len(p.query_selector_all(".said .talk li")) == 2, "her answer shows bold and a list")
+    ok(see(p, ".askbar", "38 left today"), "and how many are left today", text(p, ".askbar"))
+
+    # she proposes changes: nothing happens until a tap
+    tid = next(t["id"] for t in c["todos"] if t["title"] == "Laundry")
+    acts = [{"do": "move", "id": tid, "from": "2026-12-29", "date": "2026-12-29", "time": "17:30"}, {"do": "task", "title": "Fold laundry", "date": "2026-12-29", "time": "18:30", "dur": 15, "cat": "chore"},
+            {"do": "log", "tracker": "leaf.sleep", "day": "2026-12-29", "value": 7.5}, {"do": "entry", "list": "leaf.movies", "title": "Arrival"}, {"do": "idea", "title": "<img src=x onerror=alert(1)>"},
+            {"do": "move", "id": "not-a-real-id", "date": "2026-12-30"}, {"do": "wipe", "everything": True}]
+    store.replies.append("Here’s a plan.\n" + "".join(f"```almanac\n{json.dumps(a)}\n```\n" for a in acts))
+    ask(p, "Move laundry to 5:30, add folding, I slept 7.5 hours, and add Arrival to my movies")
+    ok(see(p, ".offers", "Do all 5"), "she proposes changes, and the two that don't check out are left off", text(p, ".offers"))
+    ok(p.input_value("#q-paige") == "", "the box empties once a message is sent")
+    offers = [o.inner_text() for o in p.query_selector_all(".offer span")]
+    ok(offers == ["Move “Laundry” to today at 5:30 PM", "Add “Fold laundry” for today at 6:30 PM", "Color in Sleep for today: 7.5 hours", "Add “Arrival” to Movies", "Save “<img src=x onerror=alert(1)>” to On my mind"], "each one reads as a plain sentence", str(offers))
+    ok(not p.query_selector(".offers img") and "```" not in text(p, ".chat"), "nothing she writes runs as code, and the raw blocks aren't shown")
+    ok(store.asked[-1]["messages"][-2]["role"] == "assistant" and len(store.asked[-1]["messages"]) == 3, "the conversation so far goes with each question")
+    ok(p.evaluate("document.querySelectorAll('.page .todo').length") == 2, "nothing has changed yet")
+    audit(p, "pAIge with proposals")
+    snap(p, "71-paige-offers")
+    p.click('.offer:has-text("Fold laundry") .btn')
+    ok(toast(p, "Done") and see(p, ".offer.did", "Fold laundry"), "one tap makes one change")
+    p.click("#toast [data-act=undo]")
+    ok(see(p, ".offers", "Do all 5") and p.evaluate("document.querySelectorAll('.page .todo').length") == 2, "and Undo takes it back")
+    p.click(".offers [data-act=pg-all]")
+    ok(toast(p, "5 changes made") and len(p.query_selector_all(".offer.did")) == 5, "Do all makes all five")
+    close(p)
+    rows = [text(p, f".todos .todo:nth-child({i})") for i in (1, 2, 3)]
+    ok("5:30 PM" in rows[0] and "Laundry" in rows[0] and "Fold laundry" in rows[1] and "6:30 PM" in rows[1], "the plan now shows the move and the new to-do", str(rows))
+    ok(see(p, ".mk[data-id='leaf.sleep']", "Sleep") and "7.5" in (p.get_attribute(".mk[data-id='leaf.sleep']", "aria-label") or ""), "sleep is colored in", p.get_attribute(".mk[data-id='leaf.sleep']", "aria-label"))
+    ok(see(p, ".page", "<img src=x onerror=alert(1)>"), "the idea is saved as plain words")
+
+    # errors: nothing is lost
+    p.click(".top [data-act=paige]")
+    ok(len(p.query_selector_all(".offer.did")) == 5, "the chat is still there when she's opened again")
+    store.replies.append({"ok": False, "error": "That’s 40 messages today, which is my limit. I’ll be back tomorrow.", "left": 0})
+    ask(p, "One more?")
+    ok(see(p, ".chat .err", "my limit") and p.input_value("#q-paige") == "One more?" and "0 left today" in text(p, ".askbar"), "at the limit she says so, and what was typed is kept", text(p, ".askbar"))
+    store.down = True
+    ask(p, "One more?")
+    ok(see(p, ".chat .err", "having trouble") and p.input_value("#q-paige") == "One more?", "when the server is down she says so, and what was typed is kept", text(p, ".chat .err"))
+    store.down = False
+    store.replies.append({"ok": False, "setup": True, "error": "pAIge isn’t set up yet. She needs an API key on the server."})
+    ask(p, "One more?")
+    ok(see(p, ".chat .err", "isn’t set up yet"), "before the key is added, she says she isn't set up")
+    p.reload()
+    p.wait_for_selector(".nav")
+    p.click(".top [data-act=paige]")
+    ok(len(p.query_selector_all(".said.me")) == 2, "the chat survives closing the app")
+    p.click("[data-act=pg-new]")
+    ok(len(p.query_selector_all(".tips .chip")) == 4, "Start over clears it")
+    close(p)
+    ok(not any("journal" in json.dumps(a["context"]).lower() or "page" in a["context"] for a in store.asked), "nothing about the journal was ever sent")
+    p.context.close()
+
+    for size in ("open", "side"):
+        q = start(b, size)
+        q.click(".top [data-act=paige]")
+        store.replies.append("Here you go.\n```almanac\n" + json.dumps({"do": "idea", "title": "Paint the hallway"}) + "\n```")
+        ask(q, "Idea: paint the hallway")
+        see(q, ".offer", "Paint the hallway")
+        audit(q, f"pAIge, {size}")
+        snap(q, f"72-paige-{size}", size)
+        q.context.close()
+
+
+def reminders(b, store):
+    p = phone(b)
+    p.click(".top [data-act=settings]")
+    ok(see(p, ".sheet", "Sign in first, then you can turn on reminders"), "signed out, reminders ask for a sign-in first")
+    close(p)
+    p.context.close()
+
+    p = start(b, email="rem@example.com", push=True)
+    me = uid_of("rem@example.com")
+    quick(p, "task", "Laundry at 4pm")
+    quick(p, "task", "Rent bill tomorrow")
+    p.click(".top [data-act=settings]")
+    ok(see(p, ".sheet", "A nudge before timed to-dos") and not p.query_selector("#r-lead"), "reminders start off, with no settings showing")
+    n = len(store.pushes)
+    p.click("[data-act=remind-on]")
+    ok(toast(p, "Reminders are on") and see(p, ".sheet", "On for this phone"), "one tap turns them on", text(p, ".sheet .err"))
+    calls = [c[1]["action"] for c in store.pushes[n:]]
+    ok(calls == ["key", "sub", "plan", "test"], "the phone signs up, sends its plan, and asks for a test", str(calls))
+    ok(next(iter(store.subs[me])).startswith("https://push.example/dev-"), "the server has this phone's address")
+    worker = p.evaluate("navigator.serviceWorker.getRegistration().then((r) => (r.active || r.waiting || r.installing).scriptURL)")
+    ok(worker.endswith("sw.js?u=http%3A%2F%2F127.0.0.1%3A54777"), "the service worker knows where the server is", worker)
+    plan = {x["id"].split(".")[0] + ":" + x["title"]: x for x in store.plans[me]}
+    lau = plan.get("t:Laundry")
+    ok(lau and lau["body"] == "In 10 minutes, at 4:00 PM" and lau["at"] == "2026-12-29T20:50:00.000Z" and lau["url"] == "today", "Laundry at 4:00 gets a reminder at 3:50, in real time", json.dumps(store.plans[me])[:400])
+    ok("pm:Color in today" not in plan and "bill:Rent bill is due tomorrow" in plan and plan["bill:Rent bill is due tomorrow"]["at"] == "2026-12-29T23:00:00.000Z", "the bill is flagged the evening before, and no tracker nudge without trackers", str(list(plan)))
+    ok(p.query_selector("#r-lead") is not None and p.input_value("#r-lead") == "10" and p.input_value("#r-morning") == "480", "the settings appear: 10 minutes before, mornings at 8:00")
+    audit(p, "settings with reminders on")
+    snap(p, "75-reminders-on")
+    p.select_option("#r-lead", "30")
+    p.wait_for_function("(n) => true", arg=0)
+    ok(wait_plan(p, store, me, lambda pl: any(x["body"] == "In 30 minutes, at 4:00 PM" for x in pl)), "changing the lead time sends a new plan")
+    p.select_option("#r-morning", "")
+    p.select_option("#r-bills", "")
+    ok(wait_plan(p, store, me, lambda pl: not any(x["id"].startswith(("am.", "bill.")) for x in pl)), "turning the morning plan and bill nudges off takes them out")
+    close(p)
+
+    # a to-do can have its own reminder, or none
+    p.click('.todo:has-text("Laundry") .open')
+    ok(p.query_selector("#f-remind") is not None and "The usual (30 minutes before)" in text(p, "#f-remind"), "a timed to-do offers its own reminder", text(p, ".sheet"))
+    p.select_option("#f-remind", "off")
+    save(p)
+    ok(wait_plan(p, store, me, lambda pl: not any(x["title"] == "Laundry" for x in pl)), "set to none, its reminder is dropped")
+    p.click('.todo:has-text("Laundry") .open')
+    p.select_option("#f-remind", "0")
+    p.fill("#f-time", "17:15")
+    save(p)
+    ok(wait_plan(p, store, me, lambda pl: any(x["title"] == "Laundry" and x["body"] == "It’s 5:15 PM" and x["at"] == "2026-12-29T22:15:00.000Z" for x in pl)), "moved to 5:15 with a reminder at the time, the plan follows")
+    p.click('.todo:has-text("Laundry") .tick')
+    ok(wait_plan(p, store, me, lambda pl: not any(x["title"] == "Laundry" for x in pl)), "ticked off, it stops reminding")
+    p.click('.todo:has-text("Rent bill") .open') if p.query_selector('.todo:has-text("Rent bill")') else None
+    if p.query_selector(".sheet"):
+        ok(not p.query_selector("#f-remind"), "a bill has no time, so no reminder picker")
+        close(p)
+
+    # the test button, a tapped reminder, and turning off
+    p.click(".top [data-act=settings]")
+    p.click("[data-act=remind-test]")
+    ok(toast(p, "Sent. It should arrive in a moment."), "Send a test asks the server for one")
+    close(p)
+    tab(p, "calendar")
+    p.evaluate("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { go: 'today' } }))")
+    ok(see(p, ".ttl h1", "Today"), "tapping a reminder brings the app to Today")
+    p.click(".top [data-act=settings]")
+    p.click("[data-act=remind-off]")
+    ok(toast(p, "Reminders are off on this phone") and see(p, ".sheet", "A nudge before timed to-dos"), "and they turn off again")
+    ok(store.subs[me] == set() and store.plans[me] == [], "the server forgets this phone and its plan", str(store.plans[me]))
+    close(p)
+    p.context.close()
+
+    q = phone(b, "fold-safari")
+    q.add_init_script("delete window.PushManager")
+    q.reload()
+    q.wait_for_selector(".nav")
+    sign_in(q, "safari@example.com")
+    synced(q)
+    ok(see(q, ".sheet", "This browser can’t show reminders"), "where reminders can't work, it says so plainly", text(q, ".sheet"))
+    q.context.close()
+
+
+PASS = "plum cake at midnight"
+BOX = "(e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width, r.height]; }"
+PIECE = "(e) => ({ left: parseFloat(e.style.left), top: parseFloat(e.style.top), width: parseFloat(e.style.width), size: parseFloat(e.style.fontSize), turn: +(/rotate\\((-?[\\d.]+)deg/.exec(e.style.transform) || [0, 0])[1] })"
+
+
+def make_journal(p):
+    tab(p, "journal")
+    p.fill("#p1", PASS)
+    p.fill("#p2", PASS)
+    p.click("form[data-form=lock-new] .btn")
+    p.wait_for_selector(".code", timeout=15000)
+    p.click("[data-act=code-done]")
+
+
+def unlock(p):
+    tab(p, "journal")
+    p.fill("#pw", PASS)
+    p.click("form[data-form=unlock] .btn")
+    p.wait_for_selector(".diary", timeout=15000)
+
+
+def photo_file(w=2400, h=1800):
+    from PIL import Image, ImageDraw
+    import tempfile
+    im = Image.new("RGB", (w, h), (120, 190, 230))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, h * 0.62, w, h], fill=(240, 215, 160))
+    d.ellipse([w * 0.7, h * 0.1, w * 0.86, h * 0.1 + w * 0.16], fill=(255, 225, 110))
+    path = os.path.join(tempfile.mkdtemp(prefix="almanac-pic-"), "beach.jpg")
+    im.save(path, "JPEG", quality=93)
+    return path
+
+
+def tap(p, sel):
+    """A tap on something on the scrapbook page, in the middle of the screen so the tab bar isn't over it."""
+    p.eval_on_selector(sel, "(e) => e.scrollIntoView({ block: 'center' })")
+    x, y, _, _ = p.eval_on_selector(sel, BOX)
+    p.mouse.click(x, y)
+
+
+def saved(p):
+    return see(p, "#jr-state", "Saved", 8000)
+
+
+def piece(p, sel):
+    return p.eval_on_selector(sel, PIECE)
+
+
+def scrap(b, store):
+    you = "scrap@example.com"
+    p = start(b, email=you)
+    me = uid_of(you)
+    make_journal(p)
+    p.click("[data-act=jr-today]")
+    p.fill("textarea.write", "Beach day with Kev")
+    ok(not p.query_selector(".scrap") and p.query_selector("[data-act=scrap-add]") is not None, "a page starts as plain writing, with a button to make it a scrapbook page")
+    p.click("[data-act=scrap-add]")
+    ok(see(p, ".spage .hint", "Add a photo") and not p.query_selector("[data-act=scrap-add]"), "one tap adds the scrapbook page")
+    audit(p, "closed Duo, empty scrapbook page")
+
+    p.click("[data-act=scrap-tool][data-v=sticker]")
+    ok(len(p.query_selector_all(".stickers button")) == 24, "the sticker sheet has 24 stickers")
+    audit(p, "closed Duo, sticker sheet")
+    snap(p, "80-stickers")
+    p.click(".stickers [data-s=heart]")
+    ok(p.query_selector('.el.k-sticker.sel[aria-label="Heart sticker"]') is not None and not p.query_selector(".sheet"), "a tapped sticker lands on the page, already picked")
+    a = piece(p, ".el.k-sticker")
+    p.click('[data-act=el-size][data-n="1"]')
+    p.click('[data-act=el-turn][data-n="15"]')
+    b2 = piece(p, ".el.k-sticker")
+    ok(b2["width"] > a["width"] * 1.15 and abs(b2["turn"] - a["turn"] - 15) < 0.01, "Bigger and Turn right change it", f"{a} -> {b2}")
+    cx, cy, _, _ = p.eval_on_selector(".el.k-sticker", BOX)
+    p.mouse.move(cx, cy)
+    p.mouse.down()
+    p.mouse.move(cx + 60, cy + 90, steps=6)
+    p.mouse.up()
+    c = piece(p, ".el.k-sticker")
+    wide = p.eval_on_selector("#spage", "(e) => e.getBoundingClientRect().width")
+    ok(abs((c["left"] - b2["left"]) / 100 * wide - 60) < 3 and abs((c["top"] - b2["top"]) / 100 * wide * 1.3 - 90) < 3, "dragging a picked thing moves it with the finger", f"{b2} -> {c}")
+
+    # two fingers anywhere on the page size it and turn it
+    p.evaluate("""() => { const el = document.querySelector('#spage'), r = el.getBoundingClientRect(), at = (id, type, x, y) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, bubbles: true, cancelable: true, clientX: r.x + x, clientY: r.y + y }));
+      at(11, 'pointerdown', 100, 300); at(12, 'pointerdown', 200, 300); at(12, 'pointermove', 300, 400); at(12, 'pointerup', 300, 400); at(11, 'pointerup', 100, 300); }""")
+    e = piece(p, ".el.k-sticker")
+    ok(abs(e["width"] / c["width"] - 2.236) < 0.05 and abs(e["turn"] - c["turn"] - 27) < 1.5, "two fingers stretch and turn it", f"{c} -> {e}")
+
+    p.click("[data-act=scrap-tool][data-v=tape]")
+    p.click("[data-act=el-color][data-v=mint]")
+    ok(p.query_selector(".el.k-tape.sel") is not None and "--mint" in p.get_attribute(".el.k-tape i", "style"), "tape goes on, and takes a color")
+    p.click("[data-act=scrap-tool][data-v=words]")
+    p.fill("#f-t", "best day <3")
+    audit(p, "closed Duo, words sheet")
+    p.click(".sheet form .btn")
+    ok(text(p, ".el.k-text") == "best day <3" and p.query_selector(".el.k-text.sel") is not None, "words go on as typed")
+    p.click("[data-act=el-words]")
+    p.fill("#f-t", "best day ever")
+    p.click('.sheet [data-k=f][data-v=hand]')
+    p.click(".sheet form .btn")
+    ok(text(p, ".el.k-text") == "best day ever" and p.query_selector(".el.k-text .hand") is not None, "and can be changed")
+    p.eval_on_selector("#spage", "(e) => e.scrollIntoView({ block: 'center' })")
+    sx, sy, sw, sh = p.eval_on_selector("#spage", BOX)
+    p.mouse.click(sx - sw / 2 + 12, sy - sh / 2 + 12)
+    ok(p.query_selector("#spage") is not None and not p.query_selector(".el.sel") and not p.query_selector(".selbar"), "tapping the empty page lets go of it")
+    tap(p, ".el.k-text")
+    ok(p.query_selector(".el.k-text.sel") is not None, "tapping a thing picks it")
+    p.click("[data-act=el-del]")
+    ok(toast(p, "Taken off the page") and not p.query_selector(".el.k-text"), "it can be taken off the page")
+    p.click("#toast [data-act=undo]")
+    ok(text(p, ".el.k-text") == "best day ever", "and Undo puts it back")
+    p.focus(".el.k-tape")
+    p.keyboard.press("Enter")
+    t0 = piece(p, ".el.k-tape")
+    p.keyboard.press("ArrowRight")
+    p.keyboard.press("ArrowDown")
+    t1 = piece(p, ".el.k-tape")
+    ok(abs(t1["left"] - t0["left"] - 2) < 0.01 and abs(t1["top"] - t0["top"] - 20 / 13) < 0.01, "from a keyboard, Enter picks a thing and the arrows move it", f"{t0} -> {t1}")
+
+    p.click("[data-act=scrap-tool][data-v=draw]")
+    p.click("[data-act=ink-color][data-v=pink]")
+    p.click('[data-act=ink-size][data-v="16"]')
+    p.eval_on_selector("#spage", "(e) => e.scrollIntoView({ block: 'center' })")
+    sx, sy, sw, sh = p.eval_on_selector("#spage", BOX)
+    for dy in (0, 40):
+        p.mouse.move(sx - 120, sy + 80 + dy)
+        p.mouse.down()
+        p.mouse.move(sx, sy + 40 + dy, steps=8)
+        p.mouse.move(sx + 120, sy + 80 + dy, steps=8)
+        p.mouse.up()
+    ok(len(p.query_selector_all(".inks path[data-key]")) == 2 and p.get_attribute(".inks path[data-key]", "stroke-width") == "16", "drawing leaves strokes on the page")
+    p.click("[data-act=ink-undo]")
+    ok(len(p.query_selector_all(".inks path[data-key]")) == 1, "Undo takes the last stroke off")
+    audit(p, "closed Duo, drawing")
+    p.click('[data-act=scrap-tool][data-v=""]')
+
+    p.set_input_files("#scrap-file", photo_file())
+    ok(toast(p, "Photo added"), "a photo from the library goes on the page", text(p, "#toast"))
+    p.wait_for_function("() => { const i = document.querySelector('.k-photo img'); return i && i.complete && i.naturalWidth > 0; }")
+    nat = p.eval_on_selector(".k-photo img", "(i) => [i.naturalWidth, i.naturalHeight]")
+    ok(nat == [1280, 960], "made smaller first: 1280 across at most", str(nat))
+    ok(saved(p), "the page saves itself")
+    audit(p, "closed Duo, scrapbook page")
+    snap(p, "81-scrapbook")
+    close_page = p.query_selector("[data-act=jr-close]")
+
+    # what the server holds
+    tab(p, "today")
+    ok(e2e.sync_now(p), "it all syncs")
+    rows = list(store.rows[me].values())
+    blobs = [r for r in rows if r["kind"] == "blob"]
+    raw = json.dumps([{**r, "edited_at": "", "synced_at": ""} for r in rows])
+    ok(len(blobs) >= 1 and blobs[0]["data"]["of"] == len(blobs) and all(len(json.dumps(r["data"])) < 150000 for r in blobs), "the photo is kept in pieces small enough for the database", str([(r["id"][-3:], len(r["data"]["c"])) for r in blobs]))
+    ok(not any(w in raw for w in ("Beach day", "best day", "heart", "mint", "/9j/", "JFIF")), "nothing readable reaches the server: no words, no sticker names, no picture")
+
+    # a second device: the page, its photo and everything on it
+    q = start(b, "open", email=you)
+    unlock(q)
+    q.click(".diary [data-act=jr-open]")
+    q.wait_for_function("() => { const i = document.querySelector('.k-photo img'); return i && i.complete && i.naturalWidth === 1280; }", timeout=15000)
+    there = q.evaluate("() => ['.k-sticker[aria-label=\"Heart sticker\"]', '.k-tape', '.k-text', '.inks path[data-key]', '.k-photo img'].map((s) => !!document.querySelector(s))")
+    ok(all(there) and text(q, ".el.k-text") == "best day ever", "the other device shows the same page, photo and all", str(there))
+    same = q.eval_on_selector(".el.k-sticker", PIECE)
+    ok(abs(same["width"] - e["width"]) < 0.01 and abs(same["left"] - e["left"]) < 0.01, "everything sits where it was put")
+    ok(not q.query_selector(".selbar") and q.query_selector("[data-act=scrap-tool][data-v=sticker]") is not None, "nothing is picked until it's tapped")
+    audit(q, "open Duo, scrapbook page")
+    snap(q, "82-scrapbook-open", "open")
+    q.click(".top [data-act=jr-lock]")
+    ok(see(q, ".box", "Your journal is locked") and q.evaluate("document.querySelectorAll('img').length") == 0, "locking puts the photos away")
+    q.context.close()
+
+    # taking the photo off: Undo for a while, then it's gone from the server too
+    tab(p, "journal")
+    if not p.query_selector(".leafpage"):
+        p.click(".diary [data-act=jr-open]")
+    tap(p, ".k-photo img")
+    p.click("[data-act=el-del]")
+    ok(not p.query_selector(".k-photo") and saved(p), "the photo comes off the page")
+    tab(p, "today")
+    e2e.sync_now(p)
+    ok(all(not r["deleted"] for r in store.rows[me].values() if r["kind"] == "blob"), "its pieces stay on the server at first, in case of Undo")
+    p.clock.set_fixed_time("2026-12-29T14:45:00-05:00")
+    e2e.sync_now(p)
+    gone = [r for r in store.rows[me].values() if r["kind"] == "blob"]
+    ok(all(r["deleted"] and r["data"] == {} for r in gone), "a little later they're blanked on the server", str([(r["deleted"], list(r["data"])) for r in gone]))
+    left = p.evaluate("() => new Promise((yes) => { const r = indexedDB.open('almanac'); r.onsuccess = () => { const t = r.result.transaction(['blobs', 'pics']), a = t.objectStore('blobs').count(), b = t.objectStore('pics').count(); t.oncomplete = () => yes([a.result, b.result]); }; })")
+    ok(left == [0, 0], "and gone from this phone", str(left))
+    p.context.close()
+
+    for size in ("side", "fold-safari", "iphone"):
+        r = start(b, size, email=you)
+        unlock(r)
+        r.click(".diary [data-act=jr-open]")
+        r.wait_for_selector(".spage .k-sticker")
+        tap(r, ".el.k-sticker")
+        audit(r, f"scrapbook with a thing picked, {size}")
+        snap(r, f"83-scrapbook-{size}", size)
+        r.context.close()
+
+
+def night(b, store):
+    """After sunset the app turns navy. The new screens have to stay readable there too."""
+    p = start(b, email="scrap@example.com", at=NIGHT)
+    ok(p.evaluate("document.documentElement.dataset.theme") == "night", "after sunset the night look is on")
+    p.click(".top [data-act=paige]")
+    store.replies.append("Rest up. Tomorrow’s light.\n```almanac\n" + json.dumps({"do": "idea", "title": "Sleep in"}) + "\n```\n```almanac\n" + json.dumps({"do": "idea", "title": "Slow breakfast"}) + "\n```")
+    ask(p, "What should I do tomorrow?")
+    see(p, ".offer", "Sleep in")
+    p.click(".offer .btn")
+    see(p, ".offer.did", "Sleep in")
+    low = p.evaluate(CONTRAST, [".said.me > p", ".said .talk p", ".offer span", ".offer.did span", ".offer.did em", ".askbar .sub"])
+    ok(not low, "night: the chat's words stand out from what's behind them", str(low))
+    audit(p, "night, pAIge")
+    snap(p, "90-night-paige")
+    close(p)
+    unlock(p)
+    p.click(".diary [data-act=jr-open]")
+    p.wait_for_selector(".spage .k-sticker")
+    tap(p, ".el.k-text")
+    low = p.evaluate(CONTRAST, [".k-text span", ".scrap .chip", ".scrap .sub"])
+    ok(not low, "night: the scrapbook's words stand out too", str(low))
+    audit(p, "night, scrapbook page")
+    snap(p, "91-night-scrapbook")
+    p.context.close()
+
+
+# Text against the nearest solid color behind it, by the usual contrast formula. Returns what falls under 4.5 to 1.
+CONTRAST = """(sels) => {
+  const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const cv = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const rgb = (s) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = s; cv.fillRect(0, 0, 1, 1); const d = cv.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const behind = (el) => { for (let e = el; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c[3] > 0.9) return c; } return rgb(getComputedStyle(document.body).backgroundColor); };
+  const out = [];
+  for (const s of sels) for (const el of document.querySelectorAll(s)) {
+    const a = lum(rgb(getComputedStyle(el).color)), b = lum(behind(el)), k = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    if (k < 4.5) out.push(s + ' ' + k.toFixed(2));
+  }
+  return [...new Set(out)];
+}"""
+
+
+def wait_plan(p, store, uid, good, ms=12000):
+    import time
+    end = time.time() + ms / 1000
+    while time.time() < end:
+        if good(store.plans.get(uid, [])):
+            return True
+        p.wait_for_timeout(250)
+    return False
+
+
+def main(b, store):
+    which = [a for a in sys.argv[1:] if a != "shots"]
+    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night)):
+        if not which or name in which:
+            fn(b, store)
+    print(f"\npassed {e2e.passed}, failed {len(e2e.failed)}")
+    if e2e.failed:
+        print("FAILED:\n  " + "\n  ".join(e2e.failed))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    run(main)

@@ -34,5 +34,7 @@ export const CLOUD = {
     return this._ref;
   },
   async api(method, path, body, prefer) { return this.raw(method, "/rest/v1/" + path, body, await this.token(), prefer); },
+  /** Calls one of Almanac's server functions (pAIge, reminders) as the signed-in person. */
+  async fn(name, body) { return this.raw("POST", "/functions/v1/" + name, body, await this.token()); },
   signOut() { if (this.s && this.s.at) this.raw("POST", "/auth/v1/logout?scope=local", {}, this.s.at).catch(() => {}); this.s = { email: this.s ? this.s.email : "" }; this.keep(); },
 };

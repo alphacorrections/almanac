@@ -12,8 +12,9 @@ export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Array.from
 /* ---------- the phone's database ---------- */
 let db = null;
 const open = () => new Promise((yes, no) => {
-  const r = indexedDB.open("almanac", 1);
-  r.onupgradeneeded = () => { r.result.createObjectStore("items", { keyPath: "id" }); r.result.createObjectStore("keys"); };
+  const r = indexedDB.open("almanac", 2);
+  // blobs holds journal photos (scrambled), pics the short notes about each one. Kept apart so they're never all loaded at once.
+  r.onupgradeneeded = () => { const d = r.result, has = (n) => d.objectStoreNames.contains(n); if (!has("items")) d.createObjectStore("items", { keyPath: "id" }); if (!has("keys")) d.createObjectStore("keys"); if (!has("blobs")) d.createObjectStore("blobs", { keyPath: "id" }); if (!has("pics")) d.createObjectStore("pics", { keyPath: "id" }); };
   r.onsuccess = () => { db = r.result; db.onclose = () => { db = null; }; db.onversionchange = () => { db.close(); db = null; }; yes(db); };
   r.onerror = () => no(r.error); r.onblocked = () => no(new Error("blocked"));
 });
@@ -26,6 +27,7 @@ async function tx(store, mode, fn) {
     } catch (e) { try { if (db) db.close(); } catch (x) { /* already gone */ } db = null; if (i) throw e; }
   }
 }
+export const idb = tx;
 export const keyRing = { get: (k) => tx("keys", "readonly", (s) => s.get(k)), set: (k, v) => tx("keys", "readwrite", (s) => { s.put(v, k); }), clear: () => tx("keys", "readwrite", (s) => { s.clear(); }) };
 
 /** Reads what's on the phone. Also picks up edits made in another tab. Returns true if anything was new. */
@@ -83,4 +85,5 @@ export function sent(id, at) { const x = items.get(id); if (x && x.at === at) se
 export async function clearAll() {
   await settled(); items.clear(); idx = null; delete ui.cursor; delete ui.owner; saveUi();
   await tx("items", "readwrite", (s) => { s.clear(); }); await keyRing.clear();
+  await tx("blobs", "readwrite", (s) => { s.clear(); }); await tx("pics", "readwrite", (s) => { s.clear(); });
 }

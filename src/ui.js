@@ -8,7 +8,9 @@ export const S = {
   tab: "today", day: today(), seen: today(), month: today().slice(0, 7), mode: "month",
   leaf: null, pick: today(), pmonth: today().slice(0, 7), show: "all",
   sheet: null, drafts: {}, popped: "", update: "",
-  jr: { keys: {}, pages: new Map(), open: null, code: "", err: "", busy: false, state: "" },
+  jr: { keys: {}, pages: new Map(), open: null, code: "", err: "", busy: false, state: "",
+    art: { tool: null, sel: null, ink: "ink", sw: 6 }, pics: new Map(), need: new Set() },   // the scrapbook: what's picked, and photos opened so far
+  pg: { msgs: [], busy: false, err: "", left: null },
 };
 const data = (d) => (d ? Object.entries(d).map(([k, v]) => (v == null ? "" : ` data-${k}="${esc(v)}"`)).join("") : "");
 export const btn = (act, label, cls = "", d) => `<button type="button" class="btn ${cls}" data-act="${act}"${data(d)}>${label}</button>`;
@@ -18,6 +20,12 @@ export const title = (text, sub) => `<div class="ttl"><h1><span class="hl">${tex
 export const tools = () => `<div class="row tools">${round("settings", "cog", "Settings")}<button type="button" class="round" data-act="paige" aria-label="pAIge">${paige(30)}</button></div>`;
 export const bubble = (text, btns, label = "pAIge") => `<section class="bubble" aria-label="${label}"><span class="face" aria-hidden="true">${paige(38)}</span><div class="talk"><p>${text}</p>${btns ? `<div class="btns">${btns}</div>` : ""}</div></section>`;
 export const empty = (text) => `<p class="empty">${text}</p>`;
+const BULLET = /^\s*(?:[-•*]|\d+[.)])\s+/;
+/** Someone else's words (pAIge's), made safe first, then given paragraphs, lists and bold. */
+export const rich = (text) => esc(text).split(/\n{2,}/).map((part) => {
+  const lines = part.split("\n").filter((l) => l.trim());
+  return !lines.length ? "" : lines.every((l) => BULLET.test(l)) ? `<ul>${lines.map((l) => `<li>${l.replace(BULLET, "")}</li>`).join("")}</ul>` : `<p>${lines.join("<br>")}</p>`;
+}).join("").replace(/\*\*([^*<]+)\*\*/g, "<b>$1</b>");
 /** The one-line add box. What's typed is kept per screen, so leaving and coming back doesn't lose it. */
 export function quick(kind, hint, label) {
   return `<form class="quick" data-form="quick" data-kind="${kind}" data-key="quick-${kind}"><label class="sr" for="q-${kind}">${label}</label><input id="q-${kind}" name="q" data-draft="${kind}" value="${esc(S.drafts[kind] || "")}" placeholder="${esc(hint)}" autocomplete="off" enterkeyhint="done" maxlength="300"><button aria-label="Add it">${ic("plus", 22, 3)}</button></form>`;

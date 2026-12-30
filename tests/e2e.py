@@ -69,7 +69,8 @@ AUDIT = """() => {
   const E = document.documentElement, w = innerWidth, out = [], lay = E.dataset.lay, fold = E.hasAttribute('data-fold');
   const band = E.hasAttribute('data-duo') && lay !== 'one' ? parseFloat(getComputedStyle(E).getPropertyValue('--top')) || 0 : 0;
   if (E.scrollWidth > w + 1) out.push('scrolls sideways: ' + E.scrollWidth + ' > ' + w);
-  for (const el of document.querySelectorAll('button, input, select, textarea, a[href]')) {
+  for (const el of document.querySelectorAll('button, input, select, textarea, a[href], label.filechip')) {
+    if (el.matches('.filechip input')) continue;   // the label around it is what gets tapped
     const r = el.getBoundingClientRect(), st = getComputedStyle(el);
     if (!r.width || !r.height || st.visibility === 'hidden') continue;
     const fixed = !!el.closest('.nav, .sheet, #toast'), top = fixed ? r.top : r.top + scrollY, box = el.closest('.sheet');

@@ -4,11 +4,15 @@ import { CATS, REPEATS, dayTasks, durOf, isDone, lateToday } from "../plan.js";
 import { all, get, prefs, ui } from "../store.js";
 import { COLORS, KINDS, PRESETS, mark } from "../trackers.js";
 import { cat, cup, doodle, jar, leaf, moonMark, puff, scrap, square } from "../draw.js";
-import { ic } from "../icons.js";
+import { ic, paige as face } from "../icons.js";
 import { THEMES, sun } from "../theme.js";
 import { CLOUD } from "../cloud.js";
 import { sync, waiting } from "../sync.js";
-import { S, bubble, btn, chip, esc, field, money, round, seg } from "../ui.js";
+import { S, bubble, btn, chip, esc, field, money, rich, round, seg } from "../ui.js";
+import { describe } from "../paige.js";
+import { LEADS, remindOf } from "../nudges.js";
+import { PUSH } from "../push.js";
+import { STICKERS, TAPES, stickerArt } from "./scrap.js";
 import { tasks } from "./parts.js";
 import { dayPanel, savedIn } from "./pages.js";
 import { isOpen, locks } from "./journal.js";
@@ -25,7 +29,8 @@ export const SHEETS = {
       ${f("f-title", "What", x, "title", 'maxlength="300" required')}
       <div class="chips" role="group" aria-label="Kind">${Object.entries(CATS).map(([k, c]) => `<button type="button" class="chip" data-act="f" data-k="cat" data-v="${k}" aria-pressed="${v.cat === k}" style="--c:var(--${c.c})">${ic(c.icon, 17)}${c.name}</button>`).join("")}</div>
       <div class="two">${field("f-date", v.repeat ? "Starts" : bill ? "Due" : "Day", `<input id="f-date" name="date" type="date" value="${esc(v.date)}" required>`)}
-      ${bill ? field("f-amt", "Amount (optional)", `<input id="f-amt" name="amount" data-as="num" inputmode="decimal" value="${esc(v.amount ?? "")}" autocomplete="off">`) : field("f-time", "Time (optional)", `<input id="f-time" name="time" data-as="time" type="time" value="${hhmm(v.time)}">`)}</div>
+      ${bill ? field("f-amt", "Amount (optional)", `<input id="f-amt" name="amount" data-as="num" inputmode="decimal" value="${esc(v.amount ?? "")}" autocomplete="off">`) : field("f-time", "Time (optional)", `<input id="f-time" name="time" data-as="time" data-live="1" type="time" value="${hhmm(v.time)}">`)}</div>
+      ${bill || v.time == null || !remindOf(prefs()).on ? "" : field("f-remind", "Remind me", `<select id="f-remind" name="remind">${[["", `The usual (${LEADS.find((l) => l[0] === remindOf(prefs()).lead)[1].toLowerCase()})`], ...LEADS, ["off", "Don’t remind me"]].map(([k, n]) => `<option value="${k}"${String(v.remind ?? "") === String(k) ? " selected" : ""}>${n}</option>`).join("")}</select>`)}
       ${bill ? "" : `<div class="field"><p class="lab">How long</p><div class="chips" role="group" aria-label="How long">${durs.map((n) => chip("f", fmtDur(n), v.dur === n, { k: "dur", v: n }, "plain")).join("")}</div></div>`}
       ${field("f-rep", "Repeats", `<select id="f-rep" name="repeat" data-live="1">${Object.entries(REPEATS).map(([k, n]) => `<option value="${k}"${(v.repeat || "") === k ? " selected" : ""}>${n}</option>`).join("")}</select>`)}
       ${field("f-notes", "Notes", `<textarea id="f-notes" name="notes" maxlength="5000">${esc(v.notes)}</textarea>`)}
@@ -96,10 +101,33 @@ export const SHEETS = {
   coin(x) {
     return `<form data-form="coin" class="stack">${bar(esc(x.name))}${seg("f-way", [["in", "Put in"], ["out", "Take out"]], x.f.way)}${field("f-amt", "Amount", `<input id="f-amt" name="amount" data-as="num" inputmode="decimal" value="${esc(x.f.amount ?? "")}" required>`)}<div class="btns"><button class="btn">${x.f.way === "out" ? "Take it out" : "Add it"}</button></div></form>`;
   },
+  sticker() {
+    return `${bar("Stickers")}<div class="stickers">${Object.entries(STICKERS).map(([k, [name]]) => `<button type="button" data-act="scrap-sticker" data-s="${k}" aria-label="${name}">${stickerArt(k)}</button>`).join("")}</div>`;
+  },
+  words(x) {
+    return `<form data-form="words" class="stack">${bar(x.id ? "Change the words" : "Add some words")}${f("f-t", "Words", x, "t", 'maxlength="60" required placeholder="best day"')}
+      <div class="field"><p class="lab">Written in</p><div class="chips">${chip("f", "Brush pen", x.f.f !== "hand", { k: "f", v: "brush" }, "plain")}${chip("f", "Handwriting", x.f.f === "hand", { k: "f", v: "hand" }, "plain")}</div></div>
+      <div class="field"><p class="lab">Highlighter</p><div class="chips">${chip("f", "None", !x.f.c, { k: "c", v: "" }, "plain")}${TAPES.map((c) => `<button type="button" class="ink-dot" data-act="f" data-k="c" data-v="${c}" aria-pressed="${x.f.c === c}" aria-label="${c}" style="--c:var(--${c})"></button>`).join("")}</div></div>
+      <div class="btns"><button class="btn">${x.id ? "Save" : "Add it"}</button></div></form>`;
+  },
   paige() {
     const list = tasks(), t = today(), mine = dayTasks(list, t), left = mine.filter((k) => !isDone(k, t)), nxt = left.find((k) => k.time != null && k.time + durOf(k) > nowMin());
     const say = !mine.length ? "Nothing on today’s page yet." : !left.length ? "Everything on today’s page is done." : `${left.length} left today.${nxt ? ` Next up is <b>${esc(nxt.title)}</b> at ${fmtTime(nxt.time)}.` : ""}`;
-    return `${bar("pAIge")}${bubble(say, lateToday(list, t, nowMin()).length ? btn("shift", "Catch me up") : "")}<p class="sub">You can’t chat with me yet. That comes in a later version. For now I do the catch-up math, right here on your phone.</p>`;
+    const pg = S.pg, hello = bubble(say, lateToday(list, t, nowMin()).length ? btn("shift", "Catch me up") : "");
+    if (!CLOUD.on()) return `${bar("pAIge")}${hello}<p class="sub">Sign in and we can chat. I can plan your day with you, move things around and add to your lists.</p><div class="btns">${btn("settings", "Sign in")}</div>`;
+    const offers = (m, i) => {
+      if (!m.acts || !m.acts.length) return "";
+      const open = m.acts.filter((a) => !a.did).length;
+      return `<div class="offers">${m.acts.map((a, k) => { const [text, verb] = describe(a); return `<div class="offer${a.did ? " did" : ""}" data-key="o${i}-${k}"><span>${esc(text)}</span>${a.did ? `<em>${ic("check", 16, 3)}Done</em>` : btn("pg-do", verb, "", { i, k })}</div>`; }).join("")}${open > 1 ? btn("pg-all", `Do all ${open}`, "line", { i }) : ""}</div>`;
+    };
+    const line = (m, i) => (m.role === "user" ? `<div class="said me" data-key="m${i}"><p>${esc(m.text)}</p></div>` : `<div class="said" data-key="m${i}"><span class="face" aria-hidden="true">${face(30)}</span><div class="talk">${rich(m.text)}${offers(m, i)}</div></div>`);
+    const tips = ["Plan my day", "What’s left this week?", "Help me catch up", "What should I do first?"];
+    return `${bar("pAIge")}<div class="chat" role="log" aria-live="polite" aria-label="Conversation">
+      ${pg.msgs.length ? pg.msgs.map(line).join("") : `${hello}<div class="chips tips">${tips.map((q) => `<button type="button" class="chip plain" data-act="pg-ask" data-q="${q}">${q}</button>`).join("")}</div>`}
+      ${pg.busy ? `<div class="said" data-key="busy"><span class="face" aria-hidden="true">${face(30)}</span><div class="talk"><p class="sub">Thinking…</p></div></div>` : ""}
+      ${pg.err ? `<p class="err" role="alert" data-key="pgerr">${esc(pg.err)}</p>` : ""}</div>
+      <div class="askbar" data-key="askbar"><form class="quick ask" data-form="ask"><label class="sr" for="q-paige">Message pAIge</label><input id="q-paige" name="q" data-draft="paige" value="${esc(S.drafts.paige || "")}" placeholder="Ask about your plans" autocomplete="off" enterkeyhint="send" maxlength="2000"><button aria-label="Send"${pg.busy ? " disabled" : ""}>${ic("send", 22)}</button></form>
+      <p class="sub">I see your plans, trackers, lists and ideas. Never your journal.${pg.left != null ? ` ${pg.left} left today.` : ""}${pg.msgs.length && !pg.busy ? ` <button type="button" class="link" data-act="pg-new">Start over</button>` : ""}</p></div>`;
   },
   settings(x) {
     const p = prefs(), s = sun(), hm = (d) => fmtTime(d.getHours() * 60 + d.getMinutes()), n = waiting(), signed = CLOUD.on();
@@ -108,10 +136,18 @@ export const SHEETS = {
     const acct = signed ? `<p>Signed in as <b>${esc(CLOUD.s.email)}</b></p><p class="sub">${state}</p><div class="btns">${btn("sync", "Sync now", "line")}${btn("signout", "Sign out", "quiet")}</div>`
       : x.code ? `<form data-form="code" class="stack"><p>Enter the code sent to <b>${esc(x.email)}</b>.</p>${field("f-code", "Code", '<input id="f-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required>')}<div class="btns"><button class="btn"${x.busy ? " disabled" : ""}>Sign in</button>${btn("other-email", "Use another email", "quiet")}</div></form>`
       : `<form data-form="email" class="stack"><p>Sign in to keep a private copy online and use Almanac on more than one device. There’s no password. You get a code by email.</p>${field("f-email", "Email", `<input id="f-email" name="email" type="email" autocomplete="email" value="${esc(x.email || (CLOUD.s && CLOUD.s.email) || "")}" required>`)}<div class="btns"><button class="btn"${x.busy ? " disabled" : ""}>Send me a code</button></div></form>`;
+    const r = remindOf(p), half = (a, b) => Array.from({ length: (b - a) / 30 + 1 }, (_, i) => [a + i * 30, fmtTime(a + i * 30)]);
+    const pick = (k, label, opts, v) => field("r-" + k, label, `<select id="r-${k}" data-remind="${k}">${opts.map(([val, name]) => `<option value="${val}"${String(v) === String(val) ? " selected" : ""}>${name}</option>`).join("")}</select>`);
+    const remind = !signed ? '<p class="sub">Sign in first, then you can turn on reminders.</p>'
+      : !PUSH.can() ? `<p class="sub">${PUSH.ios() && !PUSH.standalone() ? "To get reminders on an iPhone, add Almanac to your Home Screen and open it from there." : "This browser can’t show reminders."}</p>`
+      : `${x.rerr ? `<p class="err" role="alert">${esc(x.rerr)}</p>` : ""}<p class="sub">${PUSH.here() ? "On for this phone." : r.on ? "On for your account, but not on this phone yet." : "A nudge before timed to-dos, your plan each morning, and a reminder to color in your trackers."}</p>
+        <div class="btns">${PUSH.here() ? btn("remind-test", "Send a test", "line") + btn("remind-off", "Turn off on this phone", "quiet") : `<button type="button" class="btn" data-act="remind-on"${x.rbusy ? " disabled" : ""}>${x.rbusy ? "Turning on…" : "Turn on reminders"}</button>`}</div>
+        ${r.on ? `<div class="two">${pick("lead", "Before a timed to-do", LEADS, r.lead)}${pick("morning", "Morning plan", [["", "Off"], ...half(300, 660)], r.morning ?? "")}</div><div class="two">${pick("evening", "Color-in nudge", [["", "Off"], ...half(1080, 1410)], r.evening ?? "")}${pick("bills", "Bill due tomorrow", [["1", "On"], ["", "Off"]], r.bills ? "1" : "")}</div>` : ""}`;
     const jr = locks().length ? `<hr><h3>Journal</h3>${x.pass ? `<form data-form="repass" class="stack">${x.perr ? `<p class="err" role="alert">${esc(x.perr)}</p>` : ""}${field("o1", "Passphrase now, or your recovery code", '<input id="o1" name="o1" type="password" autocomplete="current-password" required>')}${field("n1", "New passphrase", '<input id="n1" name="n1" type="password" autocomplete="new-password" minlength="8" required>')}<div class="btns"><button class="btn"${x.busy ? " disabled" : ""}>Change it</button>${btn("repass", "Cancel", "quiet")}</div></form>` : `<p class="sub">${isOpen() ? (ui.stay ? "Open, and it stays open on this phone." : "Open. It locks when you’ve been away a couple of minutes.") : "Locked."}</p><div class="btns">${isOpen() ? btn("jr-lock", "Lock it now", "line") : ""}${btn("repass", "Change passphrase", "quiet")}</div>`}` : "";
     return `${bar("Settings", true)}<h3>Day theme</h3><div class="swatches">${Object.entries(THEMES).map(([k, t]) => `<button type="button" class="swatch" data-act="theme" data-v="${k}" aria-pressed="${p.theme === k}"><span style="background:${t[1]}"><i style="background:${t[2]}"></i></span>${t[0]}</button>`).join("")}</div>
       <h3>Night mode</h3>${seg("night", [["off", "Off"], ["sunset", "At sunset"], ["always", "Always"]], p.night)}<p class="sub">${note}</p>
       ${p.night === "sunset" ? `<div class="btns">${ui.loc ? btn("unloc", "Forget my location", "quiet") : btn("loc", "Use my location", "line")}</div><p class="sub">${ui.loc ? "Your rough location stays on this phone." : "The time is a guess from your time zone. Your location makes it exact, and it stays on this phone."}</p>` : ""}
+      <hr><h3>Reminders</h3>${remind}
       <hr><h3>Account</h3>${x.err ? `<p class="err" role="alert">${esc(x.err)}</p>` : ""}${acct}${jr}<hr><p class="sub">Almanac ${__VERSION__}</p>`;
   },
 };

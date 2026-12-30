@@ -9,5 +9,7 @@ run "$BIN/pg_ctl -D $WORK/pg -o '-p 54331 -c listen_addresses= -k $WORK' -w -l $
 trap 'run "$BIN/pg_ctl -D $WORK/pg -m immediate stop >/dev/null" || true; rm -rf "$WORK"' EXIT
 P="$BIN/psql -X -h $WORK -p 54331 -U postgres -v ON_ERROR_STOP=1 -q"
 run "$P -f $WORK/supabase-shim.sql"
-for m in "$WORK"/2*.sql; do run "$P -f $m"; done
-run "$P -o /dev/null -f $WORK/items.test.sql" 2>&1 | sed -E 's/^psql:[^ ]+ NOTICE:  //'
+# pg_cron and pg_net only exist on Supabase. The shim stands in for what they provide.
+sed -i -E '/^create extension if not exists (pg_cron|pg_net)/d' "$WORK"/2*.sql
+for m in "$WORK"/2*.sql; do run "$P -o /dev/null -f $m"; done
+for t in "$WORK"/*.test.sql; do run "$P -o /dev/null -f $t" 2>&1 | sed -E 's/^psql:[^ ]+ NOTICE:  //'; done

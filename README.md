@@ -18,7 +18,12 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
   - "When did I last…" for the car and the house, with mileage.
   - Bills (due dates only) and savings jars.
   - On my mind, for ideas that don't have a day yet.
-- **Journal:** a page a day with three good things. It's locked with a passphrase (see below).
+- **Journal:** a page a day with three good things. It's locked with a passphrase (see below). Any page can
+  become a scrapbook page: photos, stickers, washi tape, words and doodles, placed by hand.
+- **pAIge:** a chat with Claude about your plans. She can propose changes (add or move a to-do, add a bill, save
+  an idea, fill in a tracker, add to a list). Nothing changes until you tap the change she proposes.
+- **Reminders:** a push before a timed to-do, the plan each morning, a nudge to color in the trackers, and a
+  heads-up the evening before a bill. Each to-do can have its own lead time, or none.
 - Four day themes, and a starry night mode that comes on at sunset.
 
 ## How it's put together
@@ -30,6 +35,15 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - `supabase/migrations/` holds the database. A push to `main` that changes `supabase/` runs
   `.github/workflows/supabase.yml`, which applies new migrations. It needs three repository secrets:
   `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID`, `SUPABASE_DB_PASSWORD`.
+- `supabase/functions/` holds two server functions, deployed by the same workflow:
+  - `paige` sends the chat to the Claude API. It needs the function secret `ANTHROPIC_API_KEY` (set in the
+    Supabase dashboard, under Edge Functions, Secrets). Without it pAIge says she isn't set up yet. Optional:
+    `PAIGE_EMAILS` (comma-separated; only these accounts may chat), `PAIGE_MODEL` (default `claude-sonnet-5-6`),
+    `PAIGE_DAILY_CAP` (messages per person per day, default 40) and `PAIGE_DAILY_TOTAL` (for everyone, default 150).
+  - `push` delivers reminders. The app works out the next week of reminders from the plan and saves them with
+    their times; a database job calls the function every minute to send what's due. The push itself is empty.
+    The phone then asks the server what to show, so nothing from the planner passes through Apple's or Google's
+    push servers. The signing keys are made by the function on first use. There's nothing to set up by hand.
 - `almanac.config.json` holds the project's address and its publishable key. That key is meant to be public;
   the database's row rules are what keep each book private.
 - Sign-in is a code by email, with no password. The emails go out through the SMTP settings in Supabase Auth.
@@ -45,6 +59,13 @@ is made, and it's the only other way in. If the passphrase and the code are both
 anyone. Changing the passphrase doesn't change the code. To-dos, trackers and lists are not encrypted this way;
 they're private through the database's row rules.
 
+Everything on a scrapbook page is locked the same way, photos included. A photo is made smaller on the phone
+(1280 pixels across at most), encrypted, and synced in pieces as `blob` rows. A photo taken off a page is blanked
+on the server about ten minutes later, which leaves time for Undo.
+
+pAIge is sent the plan, trackers, lists, ideas and savings jars with each message. She is never sent journal
+pages, and couldn't read them if she were.
+
 ## Testing
 
 ```
@@ -52,18 +73,21 @@ npm install
 npm test
 ```
 
-That runs the planner's rules and the journal lock (`tests/*.test.mjs`), the database's privacy rules on a
-throwaway Postgres (`tests/db/run.sh`), and the whole app in a browser sized like the iPhone Duo, against a
-stand-in server (`tests/e2e.py`, which needs Python with Playwright). `python3 tests/e2e.py shots` also saves
-pictures to `tests/shots/`.
+That runs:
+
+- the planner's rules, the journal lock, what pAIge may change, and the reminder planner (`tests/*.test.mjs`)
+- the database's privacy rules on a throwaway Postgres (`tests/db/run.sh`)
+- the two server functions for real, in Deno, against that Postgres, with stand-ins for sign-in, Claude and the
+  phones' push service (`tests/fn/run.sh`)
+- the whole app in a browser sized like the iPhone Duo, against a stand-in server (`tests/e2e.py` and
+  `tests/e2e2.py`, which need Python with Playwright). Add `shots` to save pictures to `tests/shots/`.
 
 The browser test covers the Duo closed, open upright, open sideways, Split View and in a Safari tab. It checks that
 nothing tappable sits in the clock pill's corner or in the top band, that nothing is centered on the fold, and that
 the page follows a fold or turn.
 
-Not tested yet: a real iPhone Duo, real sign-in emails, and the live database with real accounts.
+Not tested yet: a real iPhone Duo, a real answer from Claude, and a real push arriving on a phone.
 
 ## Not built yet
 
-Chatting with pAIge, the scrapbook (photos, stickers and drawing on journal pages), reminders, sleep from a watch,
-Google Calendar, and the link with Tally.
+Sleep from a watch, Google Calendar, and the link with Tally.

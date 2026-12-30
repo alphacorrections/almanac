@@ -303,6 +303,10 @@ small.due { align-self: flex-start; color: var(--ink); font-weight: 700; backgro
 [data-fold] .jarlist > * + * { margin-top: 14px; } [data-fold] .mind > * + * { margin-top: 8px; }
 [data-fold] :is(.squares, .cards, .popcorn, .stickies, .shelf, .mind, .under) { clear: right; }
 [data-fold] .sheet { max-width: none; max-height: calc(100dvh - 250px); }
+/* a journal page isn't one tall card here: its top flows beside the clock pill, and the writing and scrapbook below run full width */
+[data-fold] .leafpage { display: block; padding: 0; border: 0; background: none; }
+[data-fold] .leafpage > * + * { margin-top: 14px; }
+[data-fold] .leafpage .write { padding: 0 10px; border: 2px solid var(--ink); border-radius: var(--wob); background-color: var(--paper); }
 
 /* ---------- the Duo, open like a book: two pages, with the fold between them ---------- */
 [data-lay=two] .page { max-width: none; padding-left: 10px; padding-right: 10px; }
@@ -330,3 +334,50 @@ small.due { align-self: flex-start; color: var(--ink); font-weight: 700; backgro
 [data-short] .page { gap: 12px; } [data-short] h1 { font-size: 36px; }
 
 @media (prefers-reduced-motion: reduce) { .pop { animation: none; } .dr .m { transition: none; } }
+
+/* ---------- talking with pAIge ---------- */
+.chat { display: flex; flex-direction: column; gap: 12px; min-height: 120px; }
+.sheet > .chat { flex: 1 0 auto; }
+body[data-sheet=paige] #toast { bottom: calc(var(--safe-b) + 156px); }   /* clear of the box you type in */
+.said { display: flex; gap: 8px; align-items: flex-start; }
+.said .face { width: 34px; }
+.said.me { justify-content: flex-end; }
+.said.me > p { max-width: 86%; padding: 10px 14px; background: var(--hl); color: var(--ink); border: 2px solid var(--ink); border-radius: 20px 6px 22px 18px / 18px 6px 20px 22px; overflow-wrap: anywhere; }
+.talk p, .talk li { overflow-wrap: anywhere; }
+.talk ul { padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.offers { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding-top: 2px; }
+.offer { align-self: stretch; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 12px; border: 2px dashed var(--ink); border-radius: var(--wob); background: var(--ground); }
+.offer span { min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
+.offer .btn { flex: none; min-height: 44px; padding: 0 14px; }
+.offer.did { border-style: solid; background: var(--mint); color: var(--markink); }
+.offer em { flex: none; min-height: 44px; display: inline-flex; align-items: center; gap: 4px; padding-right: 6px; font-style: normal; font-weight: 700; }
+.tips .chip { min-height: 44px; }
+.askbar { position: sticky; bottom: calc(-24px - var(--safe-b)); z-index: 2; margin: 0 -16px calc(-24px - var(--safe-b)); padding: 10px 16px calc(var(--safe-b) + 14px); background: var(--paper); border-top: 2px dotted var(--dot); display: flex; flex-direction: column; gap: 8px; }
+.ask button[disabled] { opacity: .4; }
+.link { min-height: 44px; padding: 0 4px; font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+
+/* ---------- the scrapbook page ---------- */
+.scrap { display: flex; flex-direction: column; gap: 10px; }
+.spage { position: relative; aspect-ratio: 10 / 13; container-type: inline-size; overflow: hidden; background-color: var(--paper); background-image: var(--dots); background-size: var(--dotsize); background-position: var(--dotpos); border: 2px solid var(--ink); border-radius: var(--wob); touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.spage.draw, .spage.picking { touch-action: none; }
+.spage.draw { cursor: crosshair; }
+.inks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.inks path { fill: none; stroke: var(--c, var(--ink)); stroke-linecap: round; stroke-linejoin: round; }
+.el { position: absolute; display: block; cursor: pointer; }
+.el.sel { outline: .5cqw dashed var(--ink); outline-offset: 1.2cqw; cursor: grab; }
+.spage.draw .el { pointer-events: none; }
+.k-photo { padding: 1.6cqw; background: #fff; border: .4cqw solid var(--mink); box-shadow: .7cqw .9cqw 0 rgb(20 14 40 / .16); }
+.k-photo::before { content: ""; position: absolute; left: 50%; top: -2.4cqw; width: 36%; height: 4.6cqw; transform: translateX(-50%) rotate(-3deg); background: color-mix(in srgb, var(--butter) 78%, transparent); }
+.k-photo img, .k-photo .hold { display: block; width: 100%; height: auto; pointer-events: none; }
+.k-photo .hold { display: grid; place-items: center; padding: 2cqw; background: #EFEAF8; color: #5F4D7D; font-size: 3.2cqw; line-height: 1.3; text-align: center; }
+.k-sticker svg { display: block; width: 100%; height: auto; overflow: visible; filter: drop-shadow(.3cqw .5cqw 0 rgb(20 14 40 / .14)); }
+.k-tape i { display: block; height: 4.8cqw; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 86%, transparent) 0 1.6cqw, color-mix(in srgb, var(--c) 60%, transparent) 1.6cqw 3.2cqw); clip-path: polygon(0 0, 100% 0, 98.5% 25%, 100% 50%, 98.5% 75%, 100% 100%, 0 100%, 1.5% 75%, 0 50%, 1.5% 25%); }
+.k-text span { display: block; white-space: nowrap; line-height: 1.2; padding: 0 .3em; color: var(--ink); }
+.k-text .brush { font-family: var(--brush); } .k-text .hand { font-family: var(--hand); font-weight: 600; font-size: .78em; }
+.k-text span[style] { background: var(--c); color: var(--markink); border-radius: .2em .4em .25em .35em / .35em .2em .4em .25em; }
+.hint { position: absolute; inset: 0; display: grid; place-items: center; padding: 14%; text-align: center; color: var(--sub); pointer-events: none; }
+.filechip { cursor: pointer; } .filechip:focus-within { box-shadow: 0 0 0 3px var(--hl); }
+.selbar { align-items: center; }
+.stickers { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 8px; }
+.stickers button { aspect-ratio: 1; padding: 9px; border: 2px dashed var(--dot); border-radius: var(--wob); }
+.stickers svg { display: block; width: 100%; height: 100%; overflow: visible; }
