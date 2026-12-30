@@ -472,3 +472,9 @@ body[data-sheet=paige] #toast { bottom: calc(var(--safe-b) + 156px); }   /* clea
 .stickers.words2 { grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); } .stickers .word { aspect-ratio: auto; min-height: 64px; display: grid; place-items: center; } .stickers .word svg { height: 38px; }
 .quick.emo { margin-bottom: 4px; } .quick.emo input::placeholder { font-size: 15px; }
 .asked { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 2px dashed var(--ink); border-radius: var(--wob); background: color-mix(in srgb, var(--accent) 16%, var(--paper)); } .asked p { font: 400 23px/1.2 var(--brush); } .asked .round { background: var(--paper); }
+
+/* ---------- songs ---------- */
+.song { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border: 2px solid var(--ink); border-radius: var(--wob); background: var(--paper); } .songrow { display: flex; align-items: center; gap: 12px; }
+.cover2 { flex: none; width: 56px; height: 56px; display: grid; place-items: center; border: 2px solid var(--ink); border-radius: 6px; background: var(--pink); color: var(--markink); overflow: hidden; } .cover2 img { width: 100%; height: 100%; object-fit: cover; }
+.song iframe { width: 100%; border: 0; border-radius: 12px; } .song .btn { align-self: flex-start; } a.btn { text-decoration: none; }
+.songs { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; } [data-fold] .art:has(.songs), [data-fold] .songs { display: block; } [data-fold] .songs li + li { margin-top: 10px; } .plain-song { width: 100%; min-height: 52px; display: flex; flex-direction: column; justify-content: center; padding: 6px 12px; border-bottom: 2px dotted var(--dot); }

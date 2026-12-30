@@ -13,6 +13,7 @@ PUSH_KEY = "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivO
 class Store:
     def __init__(self):
         self.rows, self.lock, self.last, self.mail, self.down = {}, threading.Lock(), datetime.now(timezone.utc), [], False
+        self.spot, self.mixes = "none", []   # Spotify
         self.workouts, self.nights = [], []   # the Spotter link
         self.due, self.due_asks, self.watch = [], 0, {}   # the Tally link and the watch
         self.users, self.asked, self.replies, self.pushes, self.subs, self.plans = {}, [], [], [], {}, {}   # pAIge and reminders
@@ -91,6 +92,20 @@ def make(store):
                 uid = self.who()
                 if not uid:
                     return self.send(401, {"ok": False, "error": "Sign in again."})
+                if u.path == "/functions/v1/spotify":
+                    act = b.get("action")
+                    m = re.search(r"(?:open\.spotify\.com/|spotify:)(track|album)[/:]([A-Za-z0-9]{10,40})", b.get("url") or "")
+                    if act == "song":
+                        return self.send(200, {"ok": True, "kind": m.group(1), "id": m.group(2), "title": "Song " + m.group(2)[-1], "image": "https://i.scdn.co/image/" + m.group(2)} if m else {"ok": False, "error": "That doesn’t look like a Spotify link."})
+                    if act == "status":
+                        return self.send(200, {"ok": True, "ready": store.spot != "none", "on": store.spot == "on", "name": "Kev"})
+                    if act == "start":
+                        return self.send(200, {"ok": True, "url": "http://127.0.0.1:4777/#spotify=ok"})
+                    if act == "off":
+                        store.spot = "off"
+                        return self.send(200, {"ok": True})
+                    store.mixes.append(b)
+                    return self.send(200, {"ok": True, "n": len(b["ids"]), "url": "https://open.spotify.com/playlist/PL1"})
                 if u.path.endswith("/paige"):
                     store.asked.append(b)
                     r = store.replies.pop(0) if store.replies else {"ok": True, "text": "You have a couple of things left today.", "left": 39}

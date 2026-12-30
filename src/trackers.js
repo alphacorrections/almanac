@@ -1,6 +1,7 @@
 // What a tracker can be, the pages someone can add, and how a day's value reads.
 import { MOODS, band, cat, cup, doodle, leaf, moonMark, scrap, square } from "./draw.js";
 import { hash } from "./draw.js";
+import { isSong, songOf } from "./song.js";
 import { monthOf } from "./dates.js";
 
 export const KINDS = { yes: "Yes or no", count: "A number", scale: "1 to 5", mood: "Mood cats", sleep: "Hours of sleep", note: "A few words" };
@@ -18,7 +19,7 @@ export const PRESETS = [
     { id: "leaf.energy", what: "tracker", type: "scale", name: "Energy", blurb: "A square from 1 to 5" },
     { id: "leaf.skin", what: "tracker", type: "yes", look: "vine", color: "pink", name: "Skincare", blurb: "A leaf each day" },
     { id: "leaf.outside", what: "tracker", type: "yes", look: "doodle", color: "", name: "Time outside", blurb: "The month’s doodle" },
-    { id: "leaf.song", what: "tracker", type: "note", name: "Song of the day", blurb: "One song a day" },
+    { id: "leaf.song", what: "tracker", type: "note", name: "Song of the day", blurb: "Paste it from Spotify, or type it" },
   ]],
   ["Lists", "Each thing colors in when you finish it.", [
     { id: "leaf.movies", what: "list", style: "popcorn", name: "Movies", words: ["To watch", "Watching", "Watched"], one: "movie", blurb: "A popcorn bucket" },
@@ -57,7 +58,7 @@ export function say(L, v) {
   if (L.type === "mood") return MOODS[v] ? MOODS[v][0] : "";
   if (L.type === "yes") return "Done";
   if (L.type === "scale") return `${v} of 5`;
-  if (L.type === "note") return v;
+  if (L.type === "note") return isSong(L) ? songOf(v).title : v;
   return `${num(v)} ${units(L, v)}`.trim();
 }
 

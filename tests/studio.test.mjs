@@ -3,6 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BRUSHES, INKS, along, inkArt, inkDefs, pointsOf, touches } from "../src/views/inks.js";
 import { HEX, SHEETS_OF, STICKERS } from "../src/views/stickers.js";
+import { songOf, songText, songsIn, withoutLinks } from "../src/song.js";
+import { say } from "../src/trackers.js";
 import { ASK, GENTLE, TOPS, askFor, topFor } from "../src/prompts.js";
 
 test("every brush draws something from a line, a dot, and a line kept before brushes existed", () => {
@@ -26,4 +28,11 @@ test("the question changes every day and none comes back for months", () => {
   const days = Array.from({ length: ASK.length }, (_, i) => new Date(Date.UTC(2026, 11, 30 + i, 12)).toISOString().slice(0, 10)); assert.equal(new Set(days.map((d) => askFor(d))).size, ASK.length); assert.ok(ASK.length >= 120);
   for (let i = 1; i < days.length; i++) assert.notEqual(topFor(days[i]), topFor(days[i - 1])); assert.equal(new Set(days.slice(0, TOPS.length).map((d) => topFor(d))).size, TOPS.length);
   assert.ok(GENTLE.includes(askFor("2026-12-30", true))); assert.notEqual(askFor("2026-12-30", false, 1), askFor("2026-12-30")); assert.equal(askFor("2025-01-01").length > 5, true);
+});
+
+test("a song keeps its name and link in one line, and a day with a link never goes to pAIge", () => {
+  const T = "11dFghVXANMlKmJXsNCbNl", v = songText("Cut To The Feeling", "track", T); assert.deepEqual(songOf(v), { title: "Cut To The Feeling", kind: "track", id: T, url: `https://open.spotify.com/track/${T}` });
+  assert.equal(songOf("Dreams, Fleetwood Mac").id, ""); assert.equal(songOf(`https://open.spotify.com/intl-pt/track/${T}?si=x`).title, "A song on Spotify"); assert.equal(say({ id: "leaf.song", type: "note" }, v), "Cut To The Feeling"); assert.equal(say({ id: "leaf.food", type: "note" }, "Toast"), "Toast");
+  const logs = { "2026-12-01": v, "2026-12-02": "Hummed something", "2026-12-03": v, "2026-12-04": songText("Album", "album", T) }, s = songsIn(logs, ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]); assert.deepEqual([s.all.length, s.ids, s.left], [4, [`track:${T}`], 2]);
+  assert.deepEqual(withoutLinks({ ...logs, x: "https://spotify.link/abc" }), { "2026-12-02": "Hummed something" });
 });

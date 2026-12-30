@@ -1,8 +1,9 @@
 // The cards that slide up: editing a to-do, adding pages, settings.
-import { ago, dayName, fmtDay, fmtDur, fmtTime, hhmm, midSentence, nowMin, today } from "../dates.js";
+import { addDays, ago, dayName, fmtDay, fmtDur, fmtTime, hhmm, midSentence, monday, monthLen, monthOf, nowMin, shiftMonth, today } from "../dates.js";
+import { songsIn } from "../song.js";
 import { CATS, COLORNAMES, REPEATS, colorOf, dayTasks, durOf, fallsOn, isDone, lateToday } from "../plan.js";
 import { ICONS, iconOf } from "../flow.js";
-import { all, get, prefs, ui } from "../store.js";
+import { all, get, logsOf, prefs, ui } from "../store.js";
 import { COLORS, KINDS, PRESETS, mark } from "../trackers.js";
 import { cat, cup, doodle, jar, leaf, moonMark, puff, scrap, square } from "../draw.js";
 import { ic, paige as face } from "../icons.js";
@@ -39,6 +40,12 @@ const afterPart = (x) => { const v = x.f, day = x.day || v.date, own = v.afterId
 const stepsPart = (x) => { const list = x.f.steps || [];
   return `<div class="field"><p class="lab">Steps</p>${list.map((s, i) => `<div class="steprow" data-key="sr${esc(s.i)}"><input id="st-${esc(s.i)}" data-step="${esc(s.i)}" value="${esc(s.t)}" maxlength="200" aria-label="Step ${i + 1}" placeholder="Step ${i + 1}" autocomplete="off" enterkeyhint="next">${round("step-del", "x", `Remove step ${i + 1}`, { i: s.i })}</div>`).join("")}
     <div class="btns">${list.length < 20 ? btn("step-add", `${ic("plus", 18)} Add a step`, "line") : ""}${x.id && CLOUD.on() ? btn("pg-steps", "Ask pAIge to break it down", "quiet") : ""}</div></div>`; };
+
+/** What to call a playlist when nobody typed a name. */
+export function mixName(a, b) {
+  if (!a || !b) return "Songs of the day"; const m = a.slice(0, 7), md = { month: "short", day: "numeric" };
+  return a === `${m}-01` && b === `${m}-${String(monthLen(m)).padStart(2, "0")}` ? fmtDay(a, { month: "long", year: "numeric" }) : a === b ? fmtDay(a, { month: "long", day: "numeric" }) : `${fmtDay(a, md)} to ${fmtDay(b, md)}`;
+}
 
 export const SHEETS = {
   task(x) {
@@ -130,6 +137,22 @@ export const SHEETS = {
     const n = nightOn(x.day); if (!n) return `${bar("Last night", true)}<p>Nothing from Spotter for this night.</p>`;
     const rows = [["Slept", n.minutes ? hm(n.minutes) : ""], ["Sleep score", n.score], ["Readiness", n.readiness], ["Resting heart rate", n.hr], ["HRV", n.hrv ? `${n.hrv} ms` : ""], ["Steps", n.steps ? n.steps.toLocaleString("en-US") : ""]].filter((r) => r[1]);
     return `${bar(`Night before ${fmtDay(x.day, { weekday: "long" })}`, true)}<ul class="hist">${rows.map(([k, v]) => `<li data-key="${k}"><span>${k}</span><b>${v}</b></li>`).join("")}</ul><p class="sub">From your Oura ring, through Spotter. pAIge is never sent any of this, because Oura doesn’t allow its data to go to an AI.</p>`;
+  },
+  /** A playlist from the songs of the day: a week, a month, or any dates, like a trip. */
+  mix(x) {
+    const v = x.f, days = []; for (let d = v.from; d && v.to && d <= v.to && days.length < 400; d = addDays(d, 1)) days.push(d);
+    const s = songsIn(logsOf("leaf.song"), days), n = s.ids.length, st = x.st, t = today(), mon = monday(t), m = monthOf(t), last = shiftMonth(m, -1), ends = (k) => [`${k}-01`, `${k}-${String(monthLen(k)).padStart(2, "0")}`];
+    const pick = (label, [a, b]) => chip("mix-dates", label, v.from === a && v.to === b, { from: a, to: b }, "plain");
+    return `${bar("Make a playlist")}${x.done ? `<div class="box won"><h2>It’s in your Spotify</h2><p>${esc(x.done.name)}, with ${x.done.n} ${x.done.n === 1 ? "song" : "songs"}.</p><div class="btns"><a class="btn" href="${esc(x.done.url)}" target="_blank" rel="noopener">Open it in Spotify</a>${btn("mix-again", "Make another", "line")}</div></div>` : `<form data-form="mix" class="stack">
+      <div class="chips" role="group" aria-label="Which days">${pick("This week", [mon, addDays(mon, 6)])}${pick("This month", ends(m))}${pick("Last month", ends(last))}</div>
+      <div class="two">${field("f-from", "From", `<input id="f-from" name="from" type="date" data-live="1" value="${esc(v.from)}" required>`)}${field("f-to", "To", `<input id="f-to" name="to" type="date" data-live="1" value="${esc(v.to)}" required>`)}</div>
+      <p class="sub">For a trip, pick the days you were away.</p>
+      ${field("f-name", "Name", `<input id="f-name" name="name" value="${esc(v.name)}" placeholder="${esc(mixName(v.from, v.to))}" maxlength="100" autocomplete="off">`)}
+      <p>${n ? `${n} ${n === 1 ? "song" : "songs"} from those days${s.left ? `. ${s.left} ${s.left === 1 ? "isn’t" : "aren’t"} a Spotify song, so ${s.left === 1 ? "it stays" : "they stay"} here` : ""}.` : "No Spotify songs on those days yet."}</p>
+      ${x.err ? `<p class="err" role="alert">${esc(x.err)}</p>` : ""}
+      ${!CLOUD.on() ? '<p class="sub">Sign in to Almanac in Settings first.</p>' : !st ? '<p class="sub" role="status">Checking Spotify…</p>' : !st.ready ? '<p class="sub">Playlists need one more step from whoever looks after Almanac: a Spotify app key on the server.</p>'
+        : !st.on ? `<div class="btns">${btn("mix-on", "Connect Spotify")}</div><p class="sub">Almanac can only add private playlists. It can’t see what you listen to.</p>`
+        : `<div class="btns"><button class="btn"${x.busy || !n ? " disabled" : ""}>${x.busy ? "Making it…" : "Make it in Spotify"}</button></div><p class="sub">Connected${st.name ? ` as ${esc(st.name)}` : ""}. It’ll be private. ${btn("mix-off", "Disconnect", "quiet")}</p>`}</form>`}`;
   },
   /** For a hard day: something they wrote to themselves, and a way to put things down. */
   hard(x) {

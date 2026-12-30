@@ -7,7 +7,7 @@ export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&a
 export const S = {
   tab: "today", day: today(), seen: today(), month: today().slice(0, 7), mode: "month", span: "week",
   leaf: null, pick: today(), pmonth: today().slice(0, 7), show: "all",
-  sheet: null, drafts: {}, popped: "", steps: {}, update: "",
+  sheet: null, drafts: {}, popped: "", steps: {}, song: "", songNeed: new Set(), update: "",
   jr: { keys: {}, pages: new Map(), open: null, code: "", err: "", busy: false, state: "",
     art: { tool: null, sel: null, ink: "ink", sw: 9, b: "pen", past: [] }, pics: new Map(), need: new Set() },   // the scrapbook: what's picked, and photos opened so far
   pg: { msgs: [], busy: false, err: "", left: null },

@@ -6,7 +6,8 @@ import { COLORS, average, isSet, mark, say, sum } from "../trackers.js";
 import { ic } from "../icons.js";
 import { lay } from "../layout.js";
 import { S, btn, chip, empty, esc, money, quick, round, title, tools } from "../ui.js";
-import { leaves, tasks, todo } from "./parts.js";
+import { leaves, songCard, tasks, todo } from "./parts.js";
+import { isSong, songOf, songsIn } from "../song.js";
 
 /* ---------- the index: every page she keeps ---------- */
 export const entriesOf = (id) => all("entry").filter((e) => e.leaf === id);
@@ -63,6 +64,11 @@ export function dayPanel(L, day) {
   if (L.type === "mood") return `<div class="moods">${Object.entries(MOODS).map(([k, [n]]) => set(n, k, v === k, cat(k))).join("")}</div>`;
   if (L.type === "yes") return `<button type="button" class="btn big" data-act="log-yes" data-id="${esc(id)}" data-day="${day}" role="checkbox" aria-checked="${!!v}">${v ? "Done. Tap to undo" : "Did it"}</button>`;
   if (L.type === "scale") return `<div class="moods five">${[1, 2, 3, 4, 5].map((n) => set(["Low", "", "Okay", "", "High"][n - 1] || "&nbsp;", n, v === n, square(n))).join("")}</div>`;
+  if (isSong(L)) {
+    if (S.songBusy === day) return '<p class="sub" role="status">Looking it up on Spotify…</p>';
+    if (songOf(v).id) return `${songCard(v, day, dayName(day))}<div class="btns">${btn("log", "Pick a different one", "quiet", { id, day, v: "" })}</div>`;
+    return `<textarea class="words" id="w-${esc(id)}-${day}" data-note="${esc(id)}" data-day="${day}" aria-label="${esc(L.name)}, ${dayName(day)}" maxlength="600" placeholder="Paste a Spotify link, or type a song">${esc(v || "")}</textarea>${v ? `<div class="btns"><a class="btn line" href="https://open.spotify.com/search/${encodeURIComponent(v)}" target="_blank" rel="noopener">Find it on Spotify</a></div>` : ""}<p class="sub">In Spotify, tap Share on a song, then Copy link, and paste it here.</p>`;
+  }
   if (L.type === "note") return `<textarea class="words" id="w-${esc(id)}-${day}" data-note="${esc(id)}" data-day="${day}" aria-label="${esc(L.name)}, ${dayName(day)}" maxlength="2000" placeholder="Write it down">${esc(v || "")}</textarea>`;
   return `<div class="step">${round("bump", "minus", "Less", { id, day, n: -(L.step || 1) })}<p><b>${isSet(v) ? esc(say(L, v)) : "–"}</b>${L.goal ? `<span class="sub">${L.type === "sleep" ? "" : `of ${L.goal}`}</span>` : ""}</p>${round("bump", "plus", "More", { id, day, n: L.step || 1 })}</div>${isSet(v) ? btn("log", "Clear", "quiet", { id, day, v: "" }) : ""}`;
 }
@@ -83,7 +89,8 @@ function trackerPage(L) {
 }
 function notes(L, logs, days, t) {
   const got = days.filter((d) => d <= t && isSet(logs[d])).reverse();
-  return got.length ? `<ul class="diary">${got.map((d) => `<li data-key="n${d}"><button type="button" data-act="pick-day" data-day="${d}"><b>${dayName(d)}</b><span>${esc(logs[d])}</span></button></li>`).join("")}</ul>` : empty("Nothing written down this month.");
+  if (isSong(L) && got.length) return `${songsIn(logs, days).can.length ? `<div class="btns">${btn("mix", `${ic("music", 18)} Make a playlist`, "", { from: days[0], to: days[days.length - 1] })}<p class="sub">Tap a cover to play it in Spotify.</p></div>` : ""}<ul class="songs">${got.map((d) => `<li data-key="n${d}">${songOf(logs[d]).id ? songCard(logs[d], d, `${dayName(d)}, on Spotify`, true) : `<button type="button" class="plain-song" data-act="pick-day" data-day="${d}"><b>${esc(logs[d])}</b><small>${dayName(d)}</small></button>`}</li>`).join("")}</ul>`;
+  return got.length ? `<ul class="diary">${got.map((d) => `<li data-key="n${d}"><button type="button" data-act="pick-day" data-day="${d}"><b>${dayName(d)}</b><span>${esc(say(L, logs[d]))}</span></button></li>`).join("")}</ul>` : empty("Nothing written down this month.");
 }
 
 /* ---------- lists: popcorn, a bookshelf, sticky notes ---------- */

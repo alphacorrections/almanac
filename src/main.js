@@ -21,13 +21,14 @@ import { $, S, bubble, btn, esc } from "./ui.js";
 import { canWait, dayFacts, leaves, roughDay, tasks } from "./views/parts.js";
 import { askFor, topFor } from "./prompts.js";
 import { inkArt, touches } from "./views/inks.js";
+import { ANY, songOf, songText, songsIn, withoutLinks } from "./song.js";
 import { cheer } from "./lookback.js";
 import { DRAG, watchDrag } from "./drag.js";
 import { todayView } from "./views/today.js";
 import { calendarView } from "./views/calendar.js";
 import { didsOf, milesNow, pagesView } from "./views/pages.js";
 import { isOpen, journalView, locks } from "./views/journal.js";
-import { SHEETS } from "./views/sheets.js";
+import { SHEETS, mixName } from "./views/sheets.js";
 
 /* ---------- drawing the page ---------- */
 const VIEWS = { today: todayView, calendar: calendarView, pages: pagesView, journal: journalView };
@@ -46,7 +47,7 @@ function render() {
   const tab = ([id, icon, name]) => `<button type="button" class="tab t-${id}" data-act="tab" data-tab="${id}"${S.tab === id ? ' aria-current="page"' : ""}><span>${ic(icon, 21)}</span>${name}</button>`;
   morph($("#app"), `<main class="page ${v.cls || ""}" data-key="${S.tab}${S.leaf && S.tab === "pages" ? S.leaf : ""}${S.tab === "journal" ? S.jr.open || "" : ""}">${body}</main>
     <nav class="nav" data-key="nav" aria-label="Sections">${TABS.slice(0, 2).map(tab).join("")}<button type="button" class="add" data-act="new" aria-label="Add something">${ic("plus", 26, 3)}</button>${TABS.slice(2).map(tab).join("")}</nav>`);
-  S.popped = ""; grow(); clearPill(); loadPics();
+  S.popped = ""; grow(); clearPill(); loadPics(); loadCovers();
   if (S.sheet) drawSheet();
 }
 /** Closed Duo: a block that would start just above the bottom of the clock pill starts below it instead, at full width. */
@@ -63,7 +64,7 @@ function grow() { for (const t of document.querySelectorAll("textarea.write, tex
 
 /* ---------- sheets ---------- */
 let opener = null;
-const NAMES = { workout: "Workout", ring: "Last night", owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", words: "Words", hard: "For a hard day", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
+const NAMES = { workout: "Workout", ring: "Last night", owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", words: "Words", hard: "For a hard day", mix: "Make a playlist", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
 function sheet(kind, x = {}) {
   if (!S.sheet) opener = document.activeElement;
   S.sheet = { kind, ...x, was: x.f && JSON.stringify(x.f) }; drawSheet(true);
@@ -270,9 +271,36 @@ function letGo(e) {
 }
 document.addEventListener("pointerup", letGo); document.addEventListener("pointercancel", letGo);
 
+/* ---------- songs ---------- */
+/** A pasted link becomes the song's name and a clean link. If Spotify can't be asked, the link still works. */
+async function takeSong(day, text) {
+  const link = ANY.exec(text)[0], typed = text.replace(link, "").trim(), plain = songOf(link); if (S.songBusy) return;
+  S.songBusy = day; const a = document.activeElement; if (a && a.dataset && a.dataset.note) a.blur(); render(); if (S.sheet) drawSheet();
+  let j = null; try { if (CLOUD.on()) j = await CLOUD.fn("spotify", { action: "song", url: link }); } catch (e) { /* the link is kept as it is */ }
+  S.songBusy = "";
+  if (j && j.ok) { ui.songs = { ...(ui.songs || {}), [j.id]: j.image || "" }; saveUi(); setLog("leaf.song", day, songText(typed || j.title, j.kind, j.id)); toast(`${typed || j.title || "Your song"} it is`); }
+  else if (plain.id) { setLog("leaf.song", day, songText(typed, plain.kind, plain.id)); }
+  else { setLog("leaf.song", day, typed || null); toast((j && j.error) || "Couldn’t look that link up. Check your connection and paste it again."); }
+  render(); if (S.sheet) drawSheet();
+}
+const asked = new Set();
+/** Covers for songs added on another device. Each is asked for once, and only while it's on screen. */
+function loadCovers() {
+  const want = [...S.songNeed].filter((k) => !asked.has(k)).slice(0, 8); S.songNeed.clear(); if (!want.length || !CLOUD.on()) return; want.forEach((k) => asked.add(k));
+  Promise.all(want.map((k) => CLOUD.fn("spotify", { action: "song", url: "spotify:" + k }).then((j) => { if (j && j.ok) ui.songs = { ...(ui.songs || {}), [j.id]: j.image || "" }; }, () => {}))).then(() => { saveUi(); render(); if (S.sheet && S.sheet.kind === "track") drawSheet(); });
+}
+/** Asks the server about playlists, and shows whatever it says in the open sheet. */
+async function mixAsk(body, then) {
+  const x = S.sheet; x.err = ""; x.busy = true; drawSheet();
+  try { const j = await CLOUD.fn("spotify", body); if (!j || !j.ok) { x.err = (j && j.error) || "Couldn’t reach the server."; if (j && j.off && x.st) x.st.on = false; } else then(j, x); }
+  catch (e) { x.err = /fetch|network|load failed/i.test(e.message) ? "Can’t reach the server. Check your connection and try again." : e.message; }
+  x.busy = false; if (S.sheet === x) drawSheet();
+}
+const mixLook = () => { if (CLOUD.on()) mixAsk({ action: "status" }, (j, x) => { x.st = { ready: j.ready, on: j.on, name: j.name }; }); };
+
 /* ---------- pAIge ---------- */
 const pg = S.pg, PG = "almanac.paige";
-const planner = () => ({ tasks: tasks(), ideas: all("idea"), leaves: leaves(), logsOf: (id) => logsForPaige(id, ownLogs(id)), workouts: workoutsForPaige(addDays(today(), -14)), entries: all("entry"), jars: all("jar"), coins: all("coin") });
+const planner = () => ({ tasks: tasks(), ideas: all("idea"), leaves: leaves(), logsOf: (id) => (id === "leaf.song" ? withoutLinks(ownLogs(id)) : logsForPaige(id, ownLogs(id))), workouts: workoutsForPaige(addDays(today(), -14)), entries: all("entry"), jars: all("jar"), coins: all("coin") });
 const pgKeep = () => { try { localStorage.setItem(PG, JSON.stringify({ uid: CLOUD.s && CLOUD.s.uid, msgs: pg.msgs.slice(-30) })); } catch (e) { /* the chat just won't be there next time */ } };
 function pgLoad() { try { const j = JSON.parse(localStorage.getItem(PG)); pg.msgs = j && CLOUD.on() && j.uid === CLOUD.s.uid && Array.isArray(j.msgs) ? j.msgs : []; } catch (e) { pg.msgs = []; } }
 const pgDraw = () => { if (S.sheet && S.sheet.kind === "paige") { drawSheet(); const box = $(".sheet"); if (box) box.scrollTop = box.scrollHeight; } };
@@ -319,7 +347,9 @@ async function watchAsk(action, then) {
   catch (e) { x.err = /fetch|network|load failed/i.test(e.message) ? "Can’t reach the server. Check your connection and try again." : e.message; }
   x.busy = false; if (S.sheet === x) drawSheet();
 }
-function go(where) { if (where !== "today") return; if (S.sheet) close(); S.tab = "today"; S.day = today(); S.leaf = null; render(); topOf(); }
+function go(where) {
+  if (where.startsWith("spotify=")) { history.replaceState(null, "", location.pathname); const how = where.slice(8); return toast(how === "ok" ? "Spotify is connected" : how === "guest" ? "Spotify hasn’t let this account in yet. It has to be added to Almanac’s list first." : "Spotify wasn’t connected. You can try again."); }
+  if (where !== "today") return; if (S.sheet) close(); S.tab = "today"; S.day = today(); S.leaf = null; render(); topOf(); }
 
 /* ---------- what each button does ---------- */
 const ACT = {
@@ -358,6 +388,12 @@ const ACT = {
   },
   "step-add"() { const f = S.sheet.f, i = newId().slice(0, 8); f.steps = [...(f.steps || []), { i, t: "" }]; drawSheet(); const el = $(`#st-${i}`); if (el) el.focus(); },
   "step-del"(d) { S.sheet.f.steps = S.sheet.f.steps.filter((x) => x.i !== d.i); drawSheet(); },
+  "song-play"(d) { S.song = S.song === d.k ? "" : d.k; render(); if (S.sheet) drawSheet(); },
+  mix(d) { sheet("mix", { id: "mix", f: { from: d.from, to: d.to, name: "" } }); mixLook(); },
+  "mix-dates"(d) { Object.assign(S.sheet.f, { from: d.from, to: d.to }); drawSheet(); },
+  "mix-on"() { mixAsk({ action: "start" }, (j) => { location.href = j.url; }); },
+  "mix-off"() { mixAsk({ action: "off" }, (j, x) => { x.st.on = false; toast("Spotify is disconnected"); }); },
+  "mix-again"() { S.sheet.done = null; drawSheet(); },
   look() { S.sheet.look = !S.sheet.look; drawSheet(); },
   "pg-steps"() { const t = S.sheet.f.title.trim(); if (!t) return; sheet("paige"); pgDraw(); pgSend(`Break “${t}” into a few small steps.`); },
   hard() { sheet("hard", { n: 0, f: { line: "" } }); },
@@ -513,6 +549,10 @@ const FORM = {
     put("task", id, { ...f, made: f.made || Date.now() }); if (x.idea) remove(x.idea); close(); toast(x.id ? "Saved" : `Added for ${midSentence(f.date)}`);
   },
   ask(form) { pgSend(form.elements.q.value); },
+  mix() {
+    const f = S.sheet.f, days = []; for (let d = f.from; d <= f.to && days.length < 400; d = addDays(d, 1)) days.push(d);
+    const name = f.name.trim() || mixName(f.from, f.to); mixAsk({ action: "playlist", name, ids: songsIn(logsOf("leaf.song"), days).ids }, (j, x) => { x.done = { name, n: j.n, url: j.url }; });
+  },
   emoji() { const x = S.sheet, e = firstEmoji(x.f.emo || ""); if (!e) return toast("Type an emoji first"); close(); addPiece({ k: "sticker", s: "e:" + e }); },
   line() { const x = S.sheet, t = x.f.line.trim(); if (!t) return; put("line", newId(), { text: t.slice(0, 300), made: Date.now() }); x.f.line = ""; x.n = 0; drawSheet(); const el = $("#f-line"); if (el) el.value = ""; toast("Kept for when you need it"); },
   words() {
@@ -584,6 +624,7 @@ const noteTimers = {};
 document.addEventListener("input", (e) => {
   const t = e.target, d = t.dataset;
   if (d.draft) { S.drafts[d.draft] = t.value; return; }
+  if (d.note === "leaf.song" && ANY.test(t.value)) { clearTimeout(noteTimers[d.note + d.day]); takeSong(d.day, t.value); return; }
   if (d.note) { grow(); clearTimeout(noteTimers[d.note + d.day]); noteTimers[d.note + d.day] = setTimeout(() => setLog(d.note, d.day, t.value.trim() ? t.value : null), 500); return; }
   if (d.jr) { const p = jr.pages.get(jr.open); if (!p) return; if (d.jr === "text") p.text = t.value; else if (d.jr === "said") { p.said = t.value; if (!p.ask) p.ask = askFor(p.day); grow(); return jrEdit(p); } else { p.good = [...(p.good || ["", "", ""])]; p.good[+d.i] = t.value; } if (d.jr === "text") grow(); jrEdit(p); return; }
   if (d.step && S.sheet) { const s = (S.sheet.f.steps || []).find((q) => q.i === d.step); if (s) s.t = t.value; return; }
@@ -593,7 +634,7 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => { const d = e.target.dataset;
   if (e.target.id === "scrap-file") { const f = e.target.files && e.target.files[0]; e.target.value = ""; addPhoto(f); return; }
-  if (d.remind) { const v = e.target.value; setPrefs({ remind: { ...remindOf(prefs()), [d.remind]: d.remind === "bills" ? !!v : v === "" ? null : +v } }); return; } if (d.note) { clearTimeout(noteTimers[d.note + d.day]); setLog(d.note, d.day, e.target.value.trim() ? e.target.value : null); } if (d.jr) jrSave(); });
+  if (d.remind) { const v = e.target.value; setPrefs({ remind: { ...remindOf(prefs()), [d.remind]: d.remind === "bills" ? !!v : v === "" ? null : +v } }); return; } if (d.note && !(d.note === "leaf.song" && ANY.test(e.target.value))) { clearTimeout(noteTimers[d.note + d.day]); setLog(d.note, d.day, e.target.value.trim() ? e.target.value : null); } if (d.jr) jrSave(); });
 document.addEventListener("keydown", (e) => {
   const el = !S.sheet && e.target.closest ? e.target.closest("#spage [data-el]") : null, p = cur();
   if (el && p && p.art) {   // the scrapbook by keyboard: Enter picks a thing, the arrows move it
@@ -613,7 +654,7 @@ async function wake() { // opened again: a new day, sunset, the other device's c
   if (S.seen !== today()) { if (S.day === S.seen) S.day = today(); if (S.pick === S.seen) S.pick = today(); S.seen = today(); }
   await load(); spotFill();
   if (!typing() && !S.sheet) applyTheme();
-  render(); syncNow(); PUSH.soon(); tallySoon();
+  render(); syncNow(); PUSH.soon(); tallySoon(); if (S.sheet && S.sheet.kind === "mix" && !S.sheet.busy) mixLook();
   fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then((r) => r.json()).then((j) => { if (j.version !== __VERSION__ && S.update !== j.version) { S.update = j.version; render(); } }).catch(() => {});
 }
 const tallySoon = () => { for (const pull of [pullTally, pullSpotter]) pull().then((moved) => { if (moved) { render(); PUSH.soon(); } }); };
@@ -626,6 +667,7 @@ document.addEventListener("visibilitychange", async () => {
 });
 addEventListener("pagehide", () => { jrSave(); });
 addEventListener("online", () => syncNow());
+addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h.startsWith("spotify=")) { go(h); if (S.sheet && S.sheet.kind === "mix") mixLook(); } });
 setInterval(() => { if (document.hidden) return; if (S.seen !== today()) wake(); else render(); syncNow(); }, 60000);
 if (history.state) history.replaceState(null, "");
 readLayout(); applyTheme(); pgLoad();

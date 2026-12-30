@@ -899,6 +899,89 @@ def studio(b, store):
     p.context.close()
 
 
+def songs(b, store):
+    me = "songs@example.com"
+    p = start(b, email=me)
+    fake = lambda c: (c.route("https://open.spotify.com/**", lambda r: r.fulfill(body="<p>player</p>", content_type="text/html")), c.route("https://i.scdn.co/**", lambda r: r.fulfill(body='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#7D56CC"/></svg>', content_type="image/svg+xml")))
+    fake(p.context)
+    tab(p, "pages")
+    p.click("[data-act=gallery]")
+    p.click('[data-act=leaf-add][data-id="leaf.song"]')
+    close(p)
+    tab(p, "today")
+    p.locator(".mk", has_text="Song of the day").click()
+    p.fill(".sheet textarea.words", "https://open.spotify.com/track/aaaaaaaaaaaaaaaaaaaaa1?si=xyz")
+    ok(see(p, ".sheet .song", "Song 1"), "pasting a link finds the song", text(p, ".sheet"))
+    audit(p, "a song, in its sheet")
+    close(p)
+    ok(see(p, ".song", "Song of the day") and p.query_selector(".song img") is not None, "today's page shows it, with its cover")
+    ok(p.get_attribute(".song a.btn", "href") == "https://open.spotify.com/track/aaaaaaaaaaaaaaaaaaaaa1", "and a button opens it in Spotify")
+    ok(p.query_selector("iframe") is None, "nothing loads from Spotify's player until it's asked for")
+    p.click("[data-act=song-play]")
+    ok("embed/track/aaaaaaaaaaaaaaaaaaaaa1" in p.get_attribute(".song iframe", "src"), "Play opens the little player")
+    audit(p, "today with a song playing")
+    p.locator(".song").first.scroll_into_view_if_needed()
+    snap(p, "88-song-today")
+    p.click("[data-act=song-play]")
+    uid = uid_of(me)
+    ok(e2e.sync_now(p), "it syncs")
+    for i, v in enumerate(("Dreams, Fleetwood Mac", "Song 2 https://open.spotify.com/track/aaaaaaaaaaaaaaaaaaaaa2", "Road trip mix https://open.spotify.com/album/aaaaaaaaaaaaaaaaaaaaa3", "Song 4 https://open.spotify.com/track/aaaaaaaaaaaaaaaaaaaaa4")):
+        k = f"log.leaf.song.2026-12-2{i + 4}"
+        store.rows[uid][k] = {"id": k, "kind": "log", "data": {"leaf": "leaf.song", "day": f"2026-12-2{i + 4}", "v": v}, "deleted": False, "edited_at": store.now(), "synced_at": store.now()}
+    ok(e2e.sync_now(p), "more songs arrive from another device")
+    p.click(".top [data-act=paige]")
+    store.replies.append("Nice.")
+    ask(p, "What have I been listening to?")
+    see(p, ".said", "Nice")
+    sent = json.dumps(store.asked[-1])
+    ok("Song 1" not in sent and "spotify" not in sent.lower() and "Dreams, Fleetwood Mac" in sent, "pAIge gets songs that were typed, and nothing that came from Spotify")
+    close(p)
+    tab(p, "pages")
+    p.click('.card[data-id="leaf.song"]')
+    ok(p.locator(".songs li").count() == 5 and see(p, ".songs", "Road trip mix"), "the month's songs are in one list", str(p.locator(".songs li").count()))
+    p.wait_for_function("document.querySelectorAll('.songs img').length === 4", timeout=8000)
+    audit(p, "the songs page")
+    p.wait_for_function("!document.querySelector('#toast').textContent", timeout=9000)
+    snap(p, "89-songs")
+    p.click(".songs ~ *, [data-act=mix]") if False else p.click("[data-act=mix]")
+    ok(see(p, ".sheet", "one more step from whoever looks after Almanac") and see(p, ".sheet", "3 songs from those days. 2 aren’t a Spotify song"), "before it's set up, it says so", text(p, ".sheet"))
+    close(p)
+    store.spot = "off"
+    p.click("[data-act=mix]")
+    ok(see(p, ".sheet", "can’t see what you listen to"), "then it asks to connect, and says what for")
+    audit(p, "playlist, not connected")
+    store.spot = "on"
+    p.click("[data-act=mix-on]")
+    ok(toast(p, "Spotify is connected"), "coming back from Spotify says it worked", text(p, "#toast"))
+    tab(p, "pages")
+    p.click('.card[data-id="leaf.song"]')
+    p.click("[data-act=mix]")
+    see(p, ".sheet", "Connected as Kev")
+    p.fill("#f-from", "2026-12-25")
+    p.fill("#f-to", "2026-12-28")
+    ok(see(p, ".sheet", "2 songs from those days") and p.get_attribute("#f-name", "placeholder") == "Dec 25 to Dec 28", "any dates work, for a trip", text(p, ".sheet"))
+    p.fill("#f-name", "Cape Cod")
+    audit(p, "playlist, ready")
+    snap(p, "90-mix")
+    p.click("form[data-form=mix] button.btn:not([type=button])")
+    ok(see(p, ".won", "Cape Cod, with 2 songs") and store.mixes[-1] == {"action": "playlist", "name": "Cape Cod", "ids": ["track:aaaaaaaaaaaaaaaaaaaaa2", "track:aaaaaaaaaaaaaaaaaaaaa4"]}, "and the playlist is made", str(store.mixes[-1:]))
+    audit(p, "playlist made")
+    close(p)
+    tab(p, "calendar")
+    p.click("[data-act=mode][data-v=back]")
+    p.click("[data-act=move][data-n='-1']")
+    ok(see(p, ".page", "What you listened to") and see(p, ".page", "Song 4"), "the look back has the week's songs")
+    audit(p, "look back with songs")
+    p.context.close()
+    q = start(b, "open", email=me)
+    fake(q.context)
+    tab(q, "pages")
+    q.click('.card[data-id="leaf.song"]')
+    audit(q, "open Duo, songs")
+    snap(q, "91-open-songs", "open")
+    q.context.close()
+
+
 def night(b, store):
     """After sunset the app turns navy. The new screens have to stay readable there too."""
     p = start(b, email="scrap@example.com", at=NIGHT)
@@ -952,7 +1035,7 @@ def wait_plan(p, store, uid, good, ms=12000):
 
 def main(b, store):
     which = [a for a in sys.argv[1:] if a != "shots"]
-    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links), ("spotter", spotter), ("flow", flow), ("more", more), ("studio", studio)):
+    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links), ("spotter", spotter), ("flow", flow), ("more", more), ("studio", studio), ("songs", songs)):
         if not which or name in which:
             fn(b, store)
     print(f"\npassed {e2e.passed}, failed {len(e2e.failed)}")

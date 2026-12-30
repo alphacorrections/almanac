@@ -1,12 +1,13 @@
 // Rows and lists used on more than one screen.
 import { dayName, fmtDay, fmtDur, fmtTime, nowMin, today, ymd } from "../dates.js";
 import { catOf, colorOf, dayTasks, durOf, isDone, REPEATS, stepsOf } from "../plan.js";
-import { all, logsOf } from "../store.js";
+import { all, logsOf, ui } from "../store.js";
 import { ic, sticker } from "../icons.js";
 import { mark, say } from "../trackers.js";
-import { S, and, esc, money } from "../ui.js";
+import { S, and, esc, money, round } from "../ui.js";
 import { tallyTasks } from "../tally.js";
 import { flowOf, iconOf, tall } from "../flow.js";
+import { isSong, songOf } from "../song.js";
 import { hm, nightOn, workoutLine, workoutsOn } from "../spotter.js";
 
 export const tasks = () => [...all("task"), ...tallyTasks()];
@@ -72,7 +73,14 @@ export function trackRow(day) {
   return `<section class="group"><h2>${day === today() ? "Color in today" : `Color in ${fmtDay(day, { weekday: "long" })}`}</h2><div class="marks">${list.map((L) => {
     const v = logsOf(L.id)[day], words = say(L, v), yes = L.type === "yes";
     return `<button type="button" class="mk" data-key="mk${esc(L.id)}" data-act="${yes ? "log-yes" : "track"}" data-id="${esc(L.id)}" data-day="${day}"${yes ? ` role="checkbox" aria-checked="${!!v}"` : ""} aria-label="${esc(L.name)}${words && !yes ? ": " + esc(words) : ""}"><span class="art">${mark(L, v, day)}</span><span class="nm">${esc(L.name)}</span></button>`;
-  }).join("")}</div></section>`;
+  }).join("")}</div>${list.filter(isSong).map((L) => songCard(logsOf(L.id)[day], day, "Song of the day")).join("")}</section>`;
+}
+
+/** One song: its cover, its name, and two ways to hear it. On a phone Spotify only lets the little player give a taste. */
+export function songCard(v, day, more = "", slim = false) {
+  const s = songOf(v); if (!s.id) return ""; const pic = ui.songs && ui.songs[s.id], key = s.id + day, on = S.song === key; if (pic == null) S.songNeed.add(`${s.kind}:${s.id}`);
+  return `<div class="song" data-key="song${esc(key)}"><div class="songrow"><a class="cover2" href="${s.url}" target="_blank" rel="noopener" aria-label="Open ${esc(s.title)} in Spotify">${pic ? `<img src="${esc(pic)}" alt="" loading="lazy">` : ic("music", 24)}</a><span class="txt"><b>${esc(s.title)}</b><small>${more || "On Spotify"}</small></span>${round("song-play", on ? "x" : "play", on ? "Close the player" : `Hear a bit of ${s.title}`, { k: key })}</div>
+    ${on ? `<iframe title="Spotify player" src="https://open.spotify.com/embed/${s.kind}/${s.id}?utm_source=almanac" height="${s.kind === "track" || s.kind === "episode" ? 152 : 352}" allow="encrypted-media; clipboard-write" loading="lazy"></iframe>` : ""}${slim && !on ? "" : `<a class="btn line" href="${s.url}" target="_blank" rel="noopener">Play it in Spotify</a>`}</div>`;
 }
 
 /** What Spotter knows about a day: last night, and any workouts. */

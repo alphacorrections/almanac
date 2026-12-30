@@ -10,3 +10,6 @@ verify_jwt = false
 
 [functions.sleep]
 verify_jwt = false
+
+[functions.spotify]
+verify_jwt = false

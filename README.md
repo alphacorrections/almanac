@@ -53,6 +53,12 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - `src/drag.js` moves a block when it's held and slid. A to-do can also carry `steps` (ticked in `stepOn`, per day for a
   repeat), `afterId` (the to-do it comes right after) or `after` (a cue in words), and a picked `icon` and `color`.
 - Lines for hard days are `line` items. They're saved like to-dos, not locked, and never put in what pAIge is sent.
+- `src/prompts.js` holds the journal's questions. They change daily, and everyone gets the same one on the same day.
+- `src/views/inks.js` draws the brushes and `src/views/stickers.js` holds the sticker sheets. A page keeps only points and names.
+- Spotify: the `spotify` function names pasted songs, and makes private playlists. It needs the function secrets `SPOTIFY_CLIENT_ID`
+  and `SPOTIFY_CLIENT_SECRET` from an app at developer.spotify.com (the owner needs Premium, and at most five people can be
+  added to it), with `https://carftlszmgdytcpmyguh.supabase.co/functions/v1/spotify` as its redirect URI. Songs with a Spotify
+  link are never put in what pAIge is sent, because Spotify's terms don't allow it.
 - `src/lookback.js` is the look back and the words said when something gets finished. What it's built on:
   - True, specific feedback helps motivation; prizes for finishing can hurt it (Deci, Koestner and Ryan 1999). So: no points, no badges.
   - Seeing progress written down helps people reach goals (Harkin et al. 2016). So: a sticker per finished thing, and a week and month to look at.
