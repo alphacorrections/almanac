@@ -1,5 +1,5 @@
 import { addDays, fmtTime, fromHhmm, hhmm, midSentence, monthDays, monthOf, nowMin, shiftMonth, today } from "./dates.js";
-import { catchUp, isDone, leftOver, parseQuick } from "./plan.js";
+import { catchUp, dayTasks, isAnchor, isDone, leftOver, linkAfter, parseQuick, stepTick, stepsOf } from "./plan.js";
 import { all, disk, extra, get, items, keyRing, load, logsOf, newId, onChange, ownLogs, patch, prefs, put, remove, restore, saveUi, setPrefs, ui } from "./store.js";
 import { ic } from "./icons.js";
 import { applyTheme } from "./theme.js";
@@ -17,8 +17,9 @@ import { SIZES, TAPES } from "./views/scrap.js";
 import { TALLY, pullTally, tallyTasks } from "./tally.js";
 import { SPOT, logsForPaige, pullSpotter, spotFill, workoutsForPaige } from "./spotter.js";
 import { $, S, bubble, btn, esc } from "./ui.js";
-import { dayFacts, leaves, tasks } from "./views/parts.js";
+import { canWait, dayFacts, leaves, tasks } from "./views/parts.js";
 import { cheer } from "./lookback.js";
+import { DRAG, watchDrag } from "./drag.js";
 import { todayView } from "./views/today.js";
 import { calendarView } from "./views/calendar.js";
 import { didsOf, milesNow, pagesView } from "./views/pages.js";
@@ -29,6 +30,7 @@ import { SHEETS } from "./views/sheets.js";
 const VIEWS = { today: todayView, calendar: calendarView, pages: pagesView, journal: journalView };
 const TABS = [["today", "sun", "Today"], ["calendar", "cal", "Calendar"], ["pages", "pages", "Pages"], ["journal", "book", "Journal"]];
 function render() {
+  if (DRAG.on) { DRAG.again = true; return; }   // someone is holding a block
   const v = VIEWS[S.tab](), notes = [];
   if (S.update) notes.push(bubble("A new version is ready.", btn("reload", "Update"), "Update"));
   if (!disk.ok) notes.push('<p class="err" role="alert">This phone isn’t letting Almanac save. Free up some storage, and don’t close the app until this goes away.</p>');
@@ -58,7 +60,7 @@ function grow() { for (const t of document.querySelectorAll("textarea.write, tex
 
 /* ---------- sheets ---------- */
 let opener = null;
-const NAMES = { workout: "Workout", ring: "Last night", owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", words: "Words", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
+const NAMES = { workout: "Workout", ring: "Last night", owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", words: "Words", hard: "For a hard day", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
 function sheet(kind, x = {}) {
   if (!S.sheet) opener = document.activeElement;
   S.sheet = { kind, ...x, was: x.f && JSON.stringify(x.f) }; drawSheet(true);
@@ -96,9 +98,9 @@ function move(list) {
   for (const m of list) {
     const t = get(m.id); if (!t) continue; const { id, ...data } = t;
     if (t.repeat) {
-      const nid = newId(), { skip, doneOn, ...one } = data; patch(id, { skip: { ...(skip || {}), [m.from]: true } });
-      put("task", nid, { ...one, repeat: "", date: m.date, time: m.time, made: Date.now() }); undo.push(() => { patch(id, { skip: skip || {} }); remove(nid); });
-    } else { patch(id, { date: m.date, time: m.time }); undo.push(() => patch(id, { date: t.date, time: t.time })); }
+      const nid = newId(), { skip, doneOn, stepOn, ...one } = data; if (stepOn && stepOn[m.from]) one.stepOn = { x: stepOn[m.from] }; if (m.time != null) { delete one.afterId; delete one.after; } patch(id, { skip: { ...(skip || {}), [m.from]: true } });
+      put("task", nid, { ...one, origin: t.origin || id, repeat: "", date: m.date, time: m.time, made: Date.now() }); undo.push(() => { patch(id, { skip: skip || {} }); remove(nid); });
+    } else { patch(id, { date: m.date, time: m.time, ...(m.time != null ? { afterId: undefined, after: undefined } : {}) }); undo.push(() => patch(id, { date: t.date, time: t.time, afterId: t.afterId, after: t.after })); }
   }
   return () => undo.forEach((f) => f());
 }
@@ -279,7 +281,8 @@ function pgApply(was) {
   const a = check(was.do === "move" || was.do === "task" || was.do === "bill" ? { ...was, time: was.time == null ? null : hhmm(was.time) } : was.do === "log" ? { ...was, value: was.value } : was, planner(), today());
   if (!a) return null;
   const id = newId(), now = Date.now();
-  if (a.do === "task" || a.do === "bill") { put("task", id, { title: a.title, notes: a.notes, cat: a.cat, date: a.date, time: a.time, dur: a.dur, repeat: a.repeat, amount: a.amount, made: now }); return () => remove(id); }
+  if (a.do === "task" || a.do === "bill") { put("task", id, { title: a.title, notes: a.notes, cat: a.cat, date: a.date, time: a.time, dur: a.dur, repeat: a.repeat, amount: a.amount, ...(a.steps ? { steps: a.steps.map((x) => ({ i: newId().slice(0, 8), t: x })) } : {}), ...(a.after ? { afterId: a.after } : {}), made: now }); return () => remove(id); }
+  if (a.do === "steps") { const t = get(a.id), was = t.steps; patch(a.id, { steps: [...(was || []), ...a.steps.map((x) => ({ i: newId().slice(0, 8), t: x }))] }); return () => patch(a.id, { steps: was }); }
   if (a.do === "idea") { put("idea", id, { title: a.title, notes: a.notes, made: now }); return () => remove(id); }
   if (a.do === "move") return move([{ id: a.id, date: a.date, time: a.time, from: a.from }]);
   if (a.do === "log") { const old = ownLogs(a.tracker)[a.day]; setLog(a.tracker, a.day, a.value); return () => setLog(a.tracker, a.day, old ?? null); }
@@ -330,7 +333,27 @@ const ACT = {
     }
     const t = get(d.id); if (!t) return; const was = isDone(t, d.day); if (!was) S.popped = t.id + d.day;
     if (t.repeat) { const on = { ...(t.doneOn || {}) }; if (was) delete on[d.day]; else on[d.day] = true; patch(t.id, { doneOn: on }); } else patch(t.id, { done: !was });
-    if (!was) toast(cheer(tasks(), get(t.id), d.day, today()));
+    if (was) return;
+    const next = dayTasks(tasks(), d.day).find((x) => isAnchor(t, x) && !isDone(x, d.day));   // the habit tied to this one
+    toast(cheer(tasks(), get(t.id), d.day, today()) + (next ? ` Next: ${next.title}.` : ""));
+  },
+  steps(d) { S.steps[d.k] = !!d.v; render(); },
+  step(d) {
+    const t = get(d.id); if (!t) return; S.steps[t.id + d.day] = true; patch(t.id, stepTick(t, d.day, d.i));
+    const now = get(t.id), all = stepsOf(now, d.day); if (all.length && all.every((x) => x.done) && !isDone(now, d.day)) ACT.tick({ id: t.id, day: d.day });
+  },
+  "step-add"() { const f = S.sheet.f, i = newId().slice(0, 8); f.steps = [...(f.steps || []), { i, t: "" }]; drawSheet(); const el = $(`#st-${i}`); if (el) el.focus(); },
+  "step-del"(d) { S.sheet.f.steps = S.sheet.f.steps.filter((x) => x.i !== d.i); drawSheet(); },
+  look() { S.sheet.look = !S.sheet.look; drawSheet(); },
+  "pg-steps"() { const t = S.sheet.f.title.trim(); if (!t) return; sheet("paige"); pgDraw(); pgSend(`Break “${t}” into a few small steps.`); },
+  hard() { sheet("hard", { n: 0, f: { line: "" } }); },
+  "line-next"() { S.sheet.n = (S.sheet.n || 0) + 1; drawSheet(); },
+  "line-del"(d) { remove(d.id); drawSheet(); toast("Deleted", () => { restore(d.id); drawSheet(); }); },
+  lighten() {
+    const keep = S.sheet.keep || {}, t = today(), go = canWait().filter((x) => !keep[x.id]); if (!go.length) return close();
+    const back = move(go.filter((x) => !x.repeat).map((x) => ({ id: x.id, date: addDays(t, 1), time: x.time ?? null, from: t }))), reps = go.filter((x) => x.repeat).map((x) => [x.id, x.skip || {}]);
+    reps.forEach(([id, skip]) => patch(id, { skip: { ...skip, [t]: true } })); close();
+    toast(`${go.length} ${go.length === 1 ? "thing" : "things"} off today’s list. That’s allowed.`, () => { back(); reps.forEach(([id, skip]) => patch(id, { skip })); });
   },
   new() {
     if (S.tab === "journal" && isOpen()) return jrStart(today());
@@ -341,7 +364,7 @@ const ACT = {
   },
   "new-on"(d) { sheet("task", { f: blank({ date: d.day, time: d.time ? +d.time : null }) }); },
   "bill-new"() { sheet("task", { f: blank({ cat: "bill", repeat: "monthly", date: S.pmonth === monthOf(today()) ? today() : `${S.pmonth}-01` }) }); },
-  edit(d) { if (d.id.startsWith("tally.")) return sheet("owed", { id: d.id }); const t = get(d.id); if (t) sheet("task", { id: t.id, day: d.day, wasRepeat: !!t.repeat, f: blank(t) }); },
+  edit(d) { if (d.id.startsWith("tally.")) return sheet("owed", { id: d.id }); const t = get(d.id); if (t) sheet("task", { id: t.id, day: d.day, wasRepeat: !!t.repeat, times: Object.values(t.doneOn || {}).filter(Boolean).length, f: blank({ ...t, steps: (t.steps || []).map((s) => ({ ...s })) }) }); },
   "edit-idea"(d) { const t = get(d.id); if (t) sheet("idea", { id: t.id, f: { title: t.title, notes: t.notes || "" } }); },
   place(d) { const i = get(d.id); if (!i) return; const now = S.sheet && S.sheet.kind === "idea" ? S.sheet.f : i, p = parseQuick(now.title, newDay(), today()); sheet("task", { idea: i.id, f: blank({ ...p, notes: now.notes || "" }) }); },
   "to-idea"() { const f = S.sheet.f, t = f.title.trim(); if (!t) return $("#f-title").focus(); put("idea", newId(), { title: t, notes: f.notes || "", made: Date.now() }); close(); toast("Saved to On my mind"); },
@@ -453,21 +476,25 @@ const FORM = {
     const kind = form.dataset.kind, el = form.elements.q, v = el.value.trim(); if (!v) return; el.value = ""; S.drafts[kind] = ""; const id = newId(), now = Date.now();
     if (kind === "idea") { put("idea", id, { title: v, notes: "", made: now }); toast("Caught it", () => remove(id)); }
     else if (kind === "entry") { put("entry", id, { leaf: S.leaf, title: v, status: 0, made: now }); S.show = S.show === "2" || S.show === "1" ? "all" : S.show; render(); }
-    else { const p = parseQuick(v, S.day, today()); put("task", id, { ...p, notes: "", made: now }); toast(`Added for ${midSentence(p.date)}${p.time != null ? " at " + fmtTime(p.time) : ""}`, () => remove(id)); }
+    else { const p = linkAfter(parseQuick(v, S.day, today()), tasks()); put("task", id, { ...p, notes: "", made: now }); toast(`Added for ${midSentence(p.date)}${p.time != null ? " at " + fmtTime(p.time) : ""}`, () => remove(id)); }
     el.focus({ preventScroll: true });
   },
   task() {
     const x = S.sheet, f = { ...x.f, title: x.f.title.trim() }; delete f.id; if (!f.title || !f.date) return;
     f.amount = f.cat === "bill" ? num(f.amount) : null; if (f.cat === "bill") { f.time = null; f.dur = null; }
     const id = x.id || newId(), old = x.id && get(x.id);
+    f.steps = (f.steps || []).map((s) => ({ i: s.i, t: s.t.trim() })).filter((s) => s.t); if (!f.steps.length || f.cat === "bill") { delete f.steps; delete f.stepOn; } if (!f.icon) delete f.icon; if (!f.color) delete f.color;
+    if (f.time != null || f.cat === "bill") { delete f.afterId; delete f.after; } else if (f.afterId && f.afterId !== "~") delete f.after;
+    else { delete f.afterId; f.after = String(f.after || "").trim().replace(/^after\s+/i, ""); if (!f.after) delete f.after; else if (!/^i\b/i.test(f.after)) f.after = "I " + f.after; }
     if (old && !!old.repeat !== !!f.repeat) { // turning a repeat on or off keeps the day you were looking at
-      const was = isDone(old, x.day); delete f.doneOn; delete f.skip; delete f.done;
+      const was = isDone(old, x.day); delete f.doneOn; delete f.skip; delete f.done; delete f.stepOn;
       if (!f.repeat) { if (f.date === old.date) f.date = x.day; f.done = was; } else if (was) f.doneOn = { [f.date]: true };
     }
     if (f.remind == null || f.remind === "" || f.time == null) delete f.remind; else if (f.remind !== "off") f.remind = +f.remind;
     put("task", id, { ...f, made: f.made || Date.now() }); if (x.idea) remove(x.idea); close(); toast(x.id ? "Saved" : `Added for ${midSentence(f.date)}`);
   },
   ask(form) { pgSend(form.elements.q.value); },
+  line() { const x = S.sheet, t = x.f.line.trim(); if (!t) return; put("line", newId(), { text: t.slice(0, 300), made: Date.now() }); x.f.line = ""; x.n = 0; drawSheet(); const el = $("#f-line"); if (el) el.value = ""; toast("Kept for when you need it"); },
   words() {
     const x = S.sheet, t = x.f.t.trim().slice(0, 60), p = cur(); if (!t) return; if (!p || !p.art) return close();
     if (!x.id) { close(); return addPiece({ k: "text", t, f: x.f.f, c: x.f.c, r: -3 }); }
@@ -539,6 +566,8 @@ document.addEventListener("input", (e) => {
   if (d.draft) { S.drafts[d.draft] = t.value; return; }
   if (d.note) { grow(); clearTimeout(noteTimers[d.note + d.day]); noteTimers[d.note + d.day] = setTimeout(() => setLog(d.note, d.day, t.value.trim() ? t.value : null), 500); return; }
   if (d.jr) { const p = jr.pages.get(jr.open); if (!p) return; if (d.jr === "text") p.text = t.value; else { p.good = [...(p.good || ["", "", ""])]; p.good[+d.i] = t.value; } if (d.jr === "text") grow(); jrEdit(p); return; }
+  if (d.step && S.sheet) { const s = (S.sheet.f.steps || []).find((q) => q.i === d.step); if (s) s.t = t.value; return; }
+  if (d.wait && S.sheet) { S.sheet.keep = { ...(S.sheet.keep || {}), [d.wait]: !t.checked }; return; }
   const x = S.sheet; if (x && t.name === "email") x.email = t.value;
   if (x && x.f && t.name && t.closest(".sheet")) { x.f[t.name] = d.as === "time" ? fromHhmm(t.value) : t.value; if (d.live) drawSheet(); }
 });
@@ -554,6 +583,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (!S.sheet) return; if (e.key === "Escape") return ACT.shade();
+  if (e.key === "Enter" && e.target.dataset.step) { e.preventDefault(); if ((S.sheet.f.steps || []).length < 20) ACT["step-add"](); return; }
   if (e.key === "Tab") { const f = [...document.querySelectorAll(".sheet :is(button,input,select,textarea):not([disabled])")], i = f.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); } }
 });
 
@@ -578,7 +608,15 @@ addEventListener("pagehide", () => { jrSave(); });
 addEventListener("online", () => syncNow());
 setInterval(() => { if (document.hidden) return; if (S.seen !== today()) wake(); else render(); syncNow(); }, 60000);
 if (history.state) history.replaceState(null, "");
-readLayout(); applyTheme(); pgLoad(); 
+readLayout(); applyTheme(); pgLoad();
+watchDrag({
+  start: (day) => (day === today() ? Math.min(1380, Math.ceil(nowMin() / 15) * 15) : 540), redraw: render,
+  drop({ id, day, date, time }) {
+    const t = get(id); if (!t) return render(); const to = time === undefined ? t.time ?? null : time;
+    const undo = move([{ id, from: day, date, time: to }]); render();
+    toast(`${t.title}: ${date === day ? (to == null ? "any time" : fmtTime(to)) : `${midSentence(date)}${to == null ? "" : " at " + fmtTime(to)}`}${t.repeat ? ", just this once" : ""}`, undo);
+  },
+});
 wake().then(jrStay).then(() => go(location.hash.slice(1)));
 watchLayout(render);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);

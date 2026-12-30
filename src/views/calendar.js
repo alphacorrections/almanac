@@ -1,5 +1,5 @@
 import { addDays, dayName, fmtDay, midSentence, monday, monthLen, nowMin, shiftMonth, toDate, today } from "../dates.js";
-import { catOf, dayTasks, isDone } from "../plan.js";
+import { colorOf, dayTasks, isDone } from "../plan.js";
 import { doodle } from "../draw.js";
 import { lay } from "../layout.js";
 import { S, empty, esc, quick, round, seg, title } from "../ui.js";
@@ -15,8 +15,8 @@ function square(list, d) {
   const mine = dayTasks(list, d), out = d.slice(0, 7) !== S.month, room = lay === "one" ? 0 : 3, bills = mine.filter((t) => t.cat === "bill").length, gym = workoutsOn(d).length;
   // Room for words on the open screens; on a phone each thing is a stroke of marker, and a bill is a dollar sign.
   const inside = room
-    ? mine.slice(0, mine.length > room ? room - 1 : room).map((t) => `<span class="ln${isDone(t, d) ? " done" : ""}" style="--c:var(--${catOf(t).c})">${esc(t.title)}</span>`).join("") + (mine.length > room ? `<span class="more">${mine.length - room + 1} more</span>` : "")
-    : `<span class="bits">${mine.slice(0, 6).map((t) => `<i class="${isDone(t, d) ? "done" : ""}" style="--c:var(--${catOf(t).c})">${t.cat === "bill" ? "$" : ""}</i>`).join("")}</span>`;
+    ? mine.slice(0, mine.length > room ? room - 1 : room).map((t) => `<span class="ln${isDone(t, d) ? " done" : ""}" style="--c:var(--${colorOf(t)})">${esc(t.title)}</span>`).join("") + (mine.length > room ? `<span class="more">${mine.length - room + 1} more</span>` : "")
+    : `<span class="bits">${mine.slice(0, 6).map((t) => `<i class="${isDone(t, d) ? "done" : ""}" style="--c:var(--${colorOf(t)})">${t.cat === "bill" ? "$" : ""}</i>`).join("")}</span>`;
   return `<button type="button" class="sq${out ? " out" : ""}${d === today() ? " today" : ""}" data-key="s${d}" data-act="day" data-day="${d}" aria-pressed="${d === S.day}" aria-label="${fmtDay(d, { month: "long", day: "numeric" })}, ${mine.length ? `${mine.length} planned` : "nothing planned"}${bills ? `, ${bills} ${bills === 1 ? "bill" : "bills"} due` : ""}${gym ? ", worked out" : ""}"><b>${toDate(d).getDate()}${gym ? `<i class="gym">${ic("bolt", 13, 2.6)}</i>` : ""}</b>${inside}</button>`;
 }
 
@@ -33,8 +33,8 @@ function weekView(list) {
     const n = blocks.length + any.length, more = any.length > room ? any.length - room + 1 : 0, gym = workoutsOn(d).length;
     return `<button type="button" class="wkcol${d === t ? " today" : ""}" data-key="w${d}" data-act="day" data-day="${d}" aria-pressed="${d === S.day}" aria-label="${fmtDay(d, { weekday: "long", month: "long", day: "numeric" })}, ${n ? `${n} planned` : "nothing planned"}${gym ? ", worked out" : ""}">
       <span class="wkhead"><small>${fmtDay(d, { weekday: small ? "narrow" : "short" })}</small><b>${toDate(d).getDate()}${gym ? `<i class="gym">${ic("bolt", 13, 2.6)}</i>` : ""}</b></span>
-      ${most ? `<span class="wkany">${any.slice(0, more ? room - 1 : room).map((x) => `<i class="${isDone(x, d) ? "done" : ""}" style="--c:var(--${catOf(x).c})">${ic(iconOf(x), 14)}${small ? "" : `<em>${esc(x.title)}</em>`}</i>`).join("")}${more ? `<small>${more} more</small>` : ""}</span>` : ""}
-      <span class="wkbody">${blocks.map((b) => `<i class="wb${isDone(b.t, d) ? " done" : ""}" style="--c:var(--${catOf(b.t).c});top:${y(b.at)}px;height:${Math.max(small ? 22 : 24, y(Math.min(1440, b.end)) - y(b.at) - 2)}px;left:${b.lane / b.lanes * 100}%;width:${100 / b.lanes}%">${ic(iconOf(b.t), 14)}${small || b.lanes > 1 ? "" : `<em style="-webkit-line-clamp:${Math.max(1, Math.floor((y(Math.min(1440, b.end)) - y(b.at) - 6) / 14.4))}">${esc(b.t.title)}</em>`}</i>`).join("")}${d === t && nowMin() >= from * 60 && nowMin() <= to * 60 ? `<i class="wknow" style="top:${y(nowMin())}px"></i>` : ""}</span></button>`;
+      ${most ? `<span class="wkany">${any.slice(0, more ? room - 1 : room).map((x) => `<i class="${isDone(x, d) ? "done" : ""}" style="--c:var(--${colorOf(x)})">${ic(iconOf(x), 14)}${small ? "" : `<em>${esc(x.title)}</em>`}</i>`).join("")}${more ? `<small>${more} more</small>` : ""}</span>` : ""}
+      <span class="wkbody">${blocks.map((b) => `<i class="wb${isDone(b.t, d) ? " done" : ""}" style="--c:var(--${colorOf(b.t)});top:${y(b.at)}px;height:${Math.max(small ? 22 : 24, y(Math.min(1440, b.end)) - y(b.at) - 2)}px;left:${b.lane / b.lanes * 100}%;width:${100 / b.lanes}%">${ic(iconOf(b.t), 14)}${small || b.lanes > 1 ? "" : `<em style="-webkit-line-clamp:${Math.max(1, Math.floor((y(Math.min(1440, b.end)) - y(b.at) - 6) / 14.4))}">${esc(b.t.title)}</em>`}</i>`).join("")}${d === t && nowMin() >= from * 60 && nowMin() <= to * 60 ? `<i class="wknow" style="top:${y(nowMin())}px"></i>` : ""}</span></button>`;
   };
   const hours = Array.from({ length: to - from }, (_, i) => from + i);
   return {

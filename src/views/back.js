@@ -2,7 +2,7 @@
 import { addDays, daysBetween, fmtDay, monday, monthDays, shiftMonth, toDate, today } from "../dates.js";
 import { lookBack } from "../lookback.js";
 import { iconOf } from "../flow.js";
-import { catOf } from "../plan.js";
+import { colorOf } from "../plan.js";
 import { ic, sticker } from "../icons.js";
 import { lay } from "../layout.js";
 import { logsOf } from "../store.js";
@@ -26,8 +26,8 @@ export function backView(list) {
     head: `<header class="top">${title(name, sub)}<div class="row tools">${round("move", "prev", `Previous ${span}`, { n: -1 })}${round("move", "next", `Next ${span}`, { n: 1 })}</div></header>${toggle()}<div class="chips">${chip("span", "By week", wk, { v: "week" }, "plain")}${chip("span", "By month", !wk, { v: "month" }, "plain")}</div>`,
     left: any ? `<section class="box tape won">${b.total ? `<h2>${b.head}</h2>${pile}` : ""}${b.lines.concat(gym ? [`You worked out ${gym} ${gym === 1 ? "time" : "times"}.`] : []).map((x) => `<p>${esc(x)}</p>`).join("")}</section>`
       : empty(days[0] > t ? "This one hasn’t happened yet." : "Nothing here yet. It fills in as you finish things."),
-    right: `${b.kept.length ? `<section class="group"><h2>What you kept up</h2><ul class="soon kept">${b.kept.slice(0, 8).map((k) => `<li data-key="k${esc(k.t.id)}"><span class="when" style="--c:var(--${catOf(k.t).c})">${ic(iconOf(k.t), 17)}</span><span class="txt"><b>${esc(k.t.title)}</b></span><span class="amt">${n(k.days)}</span></li>`).join("")}</ul></section>` : ""}
+    right: `${b.kept.length ? `<section class="group"><h2>What you kept up</h2><ul class="soon kept">${b.kept.slice(0, 8).map((k) => `<li data-key="k${esc(k.t.id)}"><span class="when" style="--c:var(--${colorOf(k.t)})">${ic(iconOf(k.t), 17)}</span><span class="txt"><b>${esc(k.t.title)}</b></span><span class="amt">${n(k.days)}</span></li>`).join("")}</ul></section>` : ""}
       ${track.length ? `<section class="group"><h2>What you colored in</h2><ul class="soon kept">${track.map(({ L, on, logs }) => `<li data-key="c${esc(L.id)}"><span class="txt"><b>${esc(L.name)}</b>${wk ? `<span class="strip" aria-hidden="true">${on.map((d) => mark(L, logs[d], d)).join("")}</span>` : ""}</span><span class="amt">${n(on.length)}</span></li>`).join("")}</ul></section>` : ""}
-      ${any ? `<section class="box won"><h2>Think it over</h2><ul class="asks"><li>What are you glad you did?</li><li>What made the good days easier?</li><li>What’s one small thing to keep doing?</li></ul><div class="btns">${btn("reflect", "Write about it")}</div><p class="sub">It goes in your journal, where only you can read it.</p></section>` : ""}`,
+      ${any ? `<section class="box won"><h2>Think it over</h2><ul class="asks"><li>What are you glad you did?</li><li>What made the good days easier?</li><li>What’s one small thing to keep doing?</li></ul><div class="btns">${btn("reflect", "Write about it")}${btn("hard", "Write a line for a hard day", "line")}</div><p class="sub">It goes in your journal, where only you can read it.</p></section>` : ""}`,
   };
 }

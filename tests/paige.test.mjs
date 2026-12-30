@@ -101,3 +101,12 @@ test("reminders: mornings sum up the day, bills warn the evening before, evening
   const full = { ...P, logsOf: () => ({ [DAY]: 1 }) }; assert.ok(!planNudges(full, on, NOW).some((n) => n.id === "pm.2026-12-29"), "nothing to ask once today is colored in");
   const quiet = planNudges(P, { ...on, morning: null, evening: null, bills: false }, NOW); assert.ok(quiet.length && quiet.every((n) => n.tag.startsWith("t.")));
 });
+
+test("steps and habits: what she sees, and what she may propose", () => {
+  const list = [...tasks, { id: "s", title: "Kitchen", date: DAY, cat: "chore", steps: [{ i: "1", t: "Sink" }], stepOn: { x: { 1: true } }, afterId: "b" }], D2 = { ...d, tasks: list };
+  const k = contextOf(D2, DAY, 600).todos.find((t) => t.id === "s"); assert.deepEqual(k.steps, [{ title: "Sink", done: true }]); assert.equal(k.rightAfter, "Yoga");
+  assert.deepEqual(check({ do: "steps", id: "s", steps: [" Counters ", "", 7] }, D2, DAY), { do: "steps", id: "s", title: "Kitchen", steps: ["Counters", "7"] });
+  assert.equal(check({ do: "steps", id: "c", steps: ["x"] }, D2, DAY), null, "not on a bill"); assert.equal(check({ do: "steps", id: "nope", steps: ["x"] }, D2, DAY), null); assert.equal(check({ do: "steps", id: "s", steps: [] }, D2, DAY), null);
+  const h = check({ do: "task", title: "Floss", date: DAY, repeat: "daily", after: "b" }, D2, DAY); assert.equal(h.after, "b"); assert.match(describe(h)[0], /right after Yoga, every day/);
+  assert.equal(check({ do: "task", title: "Floss", date: DAY, after: "b", time: "08:00" }, D2, DAY).after, undefined, "a time wins"); assert.equal(check({ do: "task", title: "Floss", date: DAY, after: "c" }, D2, DAY).after, undefined);
+});

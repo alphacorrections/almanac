@@ -1,5 +1,5 @@
 // The shape of a day: what comes after what, how long it takes, and what's free in between. No screen or storage in here.
-import { catOf, dayTasks, durOf, isDone } from "./plan.js";
+import { catOf, dayTasks, durOf, isAnchor, isDone } from "./plan.js";
 
 // A small drawing picked from the words in the title. Anything it doesn't know gets its category's icon.
 const PICK = [
@@ -16,7 +16,9 @@ const PICK = [
   ["pen", /\b(write|journal|draft|email|paperwork|form)\b/i], ["bag", /\b(work|shift|meeting|presentation|client|interview)\b/i],
   ["sparkle", /\b(clean|tidy|vacuum|mop|sweep|yoga|stretch|meditate)\b/i],
 ];
-export const iconOf = (t) => (t.cat === "bill" ? "coin" : (PICK.find(([, re]) => re.test(t.title || "")) || [catOf(t).icon])[0]);
+/** The drawings someone can pick from. */
+export const ICONS = ["alarm", "moon", "sun", "bed", "cup", "fork", "cart", "drop", "shirt", "sparkle", "home", "leaf", "paw", "weights", "shoe", "steth", "pill", "heart", "smile", "friends", "phone", "video", "bag", "pen", "book", "bulb", "film", "music", "image", "cake", "gift", "car", "plane", "cal", "star", "bolt", "coin", "check"];
+export const iconOf = (t) => (ICONS.includes(t.icon) ? t.icon : t.cat === "bill" ? "coin" : (PICK.find(([, re]) => re.test(t.title || "")) || [catOf(t).icon])[0]);
 
 /** A few of a day's things for a small space, in order. One-off things win over the ones that are there every day. */
 export const pickFew = (list, n) => { const keep = new Set([...list.filter((t) => !t.repeat), ...list.filter((t) => t.repeat)].slice(0, n)); return list.filter((t) => keep.has(t)); };
@@ -26,11 +28,15 @@ export const tall = (t) => (t.dur ? Math.round(Math.min(190, 48 + Math.max(0, t.
 
 /**
  * One day in order. now is minutes after midnight, or null when the day isn't today.
- * { any: things with no time, rows: [{ k: "item", t, at, end, on, clash }, { k: "gap", from, to }, { k: "now" }] }
+ * { any: things with no time, rows: [{ k: "item", t, at, end, on, clash }, { k: "then", t, of }, { k: "gap", from, to }, { k: "now" }], of: { id: title } }
+ * A habit tied to something else that day comes right after it ("then"), and of says what it comes after.
  * A gap is half an hour or more that's still ahead. Shorter breaks are only a longer line.
  */
 export function flowOf(list, day, now = null) {
-  const mine = dayTasks(list, day), any = mine.filter((t) => t.time == null), rows = [];
+  const mine = dayTasks(list, day), rows = [], of = {}, seen = new Set(), any = [];
+  // Everything tied to a, then everything tied to that. seen keeps two things tied to each other from going round forever.
+  const after = (a) => mine.filter((t) => isAnchor(a, t) && !seen.has(t.id)).flatMap((t) => { seen.add(t.id); of[t.id] = a.title; return [t, ...after(t)]; });
+  const tied = (t) => mine.some((a) => isAnchor(a, t));
   let end = null, told = now == null, last = null;
   const mark = () => { if (!told) { told = true; rows.push({ k: "now" }); } };
   for (const t of mine.filter((x) => x.time != null)) {
@@ -43,10 +49,14 @@ export function flowOf(list, day, now = null) {
     }
     const on = now != null && at <= now && stop > now && !isDone(t, day); if (now != null && at <= now && stop > now) told = true;
     rows.push({ k: "item", t, at, end: stop, on, clash: end != null && at < end && last.dur ? last.title : "" });
-    if (end == null || stop > end) { end = stop; last = t; }
+    const kids = after(t); for (const x of kids) rows.push({ k: "then", t: x, of: of[x.id] });
+    const long = stop + kids.reduce((n, x) => n + (x.dur || 0), 0);
+    if (end == null || long > end) { end = long; last = t; }
   }
+  for (const t of mine) if (t.time == null && !seen.has(t.id) && !tied(t)) { seen.add(t.id); any.push(t, ...after(t)); }
+  for (const t of mine) if (t.time == null && !seen.has(t.id)) { seen.add(t.id); any.push(t); }   // two things tied to each other
   if (end != null) mark();
-  return { any, rows };
+  return { any, rows, of };
 }
 
 /** A week side by side: the hours to show, and each day's blocks with things that overlap set next to each other. */

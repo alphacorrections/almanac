@@ -32,6 +32,30 @@ export function fallsOn(t, day) {
 }
 export const isDone = (t, day) => (t.repeat ? !!(t.doneOn && t.doneOn[day]) : !!t.done);
 
+export const COLORNAMES = ["pink", "coral", "butter", "mint", "teal", "sky", "lilac", "red", "sand"];
+/** The marker color someone picked for it, or its category's. */
+export const colorOf = (t) => (COLORNAMES.includes(t.color) ? t.color : catOf(t).c);
+
+/** A to-do's steps, with what's ticked on that day. A repeat starts fresh each time. */
+const stepKey = (t, day) => (t.repeat ? day : "x");
+export const stepsOf = (t, day) => { const on = (t.stepOn && t.stepOn[stepKey(t, day)]) || {}; return (Array.isArray(t.steps) ? t.steps : []).map((s) => ({ ...s, done: !!on[s.i] })); };
+/** What to save after ticking one step. Old days of a repeat are dropped after two weeks. */
+export function stepTick(t, day, i) {
+  const k = stepKey(t, day), all = { ...(t.stepOn || {}) }, on = { ...(all[k] || {}) };
+  if (on[i]) delete on[i]; else on[i] = true; all[k] = on;
+  if (t.repeat) for (const d of Object.keys(all)) if (d < addDays(day, -14)) delete all[d];
+  return { stepOn: all };
+}
+
+/** Is a the thing that t comes right after? A copy moved for one day still counts as the original. */
+export const isAnchor = (a, t) => !!t.afterId && t.time == null && a.id !== t.id && (a.id === t.afterId || a.origin === t.afterId);
+/** "Stretch after coffee": if coffee is something on that day, the new thing gets tied to it. */
+export function linkAfter(p, list) {
+  const m = p.time == null && p.cat !== "bill" && /^(.+?) (?:right )?after (?:my |the )?(.+)$/i.exec(p.title); if (!m) return p;
+  const cue = m[2].toLowerCase(), a = list.find((t) => t.cat !== "bill" && fallsOn(t, p.date) && (t.title.toLowerCase() === cue || t.title.toLowerCase().startsWith(cue + " ")));
+  return a ? { ...p, title: m[1], afterId: a.origin || a.id, cat: guessCat(m[1]) } : p;
+}
+
 /** A day's things: timed ones in order, then the anytime ones. */
 export function dayTasks(tasks, day) {
   return tasks.filter((t) => fallsOn(t, day)).sort((a, b) => (a.time ?? 9999) - (b.time ?? 9999) || (a.made || 0) - (b.made || 0));

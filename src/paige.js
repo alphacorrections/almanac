@@ -1,6 +1,6 @@
 // What pAIge is told about the planner, and what she is allowed to propose. No network and no screen in here.
 import { addDays, daysBetween, fmtDay, fmtTime, fromHhmm, hhmm, midSentence, toDate, ymd } from "./dates.js";
-import { CATS, REPEATS, dayTasks, fallsOn, isDone, leftOver } from "./plan.js";
+import { CATS, REPEATS, dayTasks, fallsOn, isDone, leftOver, stepsOf } from "./plan.js";
 import { MOODS } from "./draw.js";
 import { isSet, say } from "./trackers.js";
 
@@ -15,7 +15,8 @@ export function contextOf(d, day, now) {
   const add = (t, on) => {
     if (seen.has(t.id + on) || todos.length >= 160) return; seen.add(t.id + on);
     todos.push({ id: t.id, title: cut(t.title, 120), day: on, time: t.time == null ? null : hhmm(t.time), minutes: t.dur || undefined, kind: t.cat || "todo", repeats: t.repeat || undefined,
-      done: isDone(t, on) || undefined, amount: t.cat === "bill" && t.amount ? t.amount : undefined, notes: t.notes ? cut(t.notes, 200) : undefined, ...(t.tally ? { from: "Tally, can’t be moved here" } : {}) });
+      done: isDone(t, on) || undefined, amount: t.cat === "bill" && t.amount ? t.amount : undefined, notes: t.notes ? cut(t.notes, 200) : undefined, ...(t.steps && t.steps.length ? { steps: stepsOf(t, on).map((s) => ({ title: cut(s.t, 80), done: s.done || undefined })) } : {}),
+      ...(t.time == null && (t.afterId || t.after) ? { rightAfter: cut((d.tasks.find((x) => x.id === t.afterId) || {}).title || t.after, 80) || undefined } : {}), ...(t.tally ? { from: "Tally, can’t be moved here" } : {}) });
   };
   for (const t of leftOver(d.tasks, day)) add(t, t.date);
   for (let i = -1; i <= 14; i++) { const on = addDays(day, i); for (const t of dayTasks(d.tasks, on)) add(t, on); }
@@ -39,6 +40,7 @@ export function contextOf(d, day, now) {
 const isDay = (s, day) => typeof s === "string" && /^\d{4}-\d\d-\d\d$/.test(s) && ymd(toDate(s)) === s && Math.abs(daysBetween(day, s)) < 1100;
 const timeOf = (v) => { if (v == null || v === "") return null; const m = fromHhmm(String(v)); return m != null && m >= 0 && m < 1440 ? m : undefined; };
 
+const stepList = (v) => (Array.isArray(v) ? v.map((x) => cut(x, 200)).filter(Boolean).slice(0, 12) : []);
 /** One proposed change, checked against the planner. Returns a clean copy, or null if anything about it is off. */
 export function check(a, d, day) {
   if (!a || typeof a !== "object") return null;
@@ -46,8 +48,10 @@ export function check(a, d, day) {
   if (a.do === "task" || a.do === "bill") {
     if (!title || !isDay(a.date, day) || time === undefined) return null;
     const bill = a.do === "bill", dur = Number.isFinite(+a.dur) && +a.dur >= 5 && +a.dur <= 1440 ? Math.round(+a.dur) : null, amount = bill && Number.isFinite(+a.amount) && +a.amount > 0 ? Math.round(+a.amount * 100) / 100 : null;
-    return { do: a.do, title, date: a.date, time: bill ? null : time, dur: bill ? null : dur, cat: bill ? "bill" : CATS[a.cat] && a.cat !== "bill" ? a.cat : "todo", repeat: a.repeat && REPEATS[a.repeat] ? a.repeat : "", notes: cut(a.notes, 2000), amount };
+    return { do: a.do, title, date: a.date, time: bill ? null : time, dur: bill ? null : dur, cat: bill ? "bill" : CATS[a.cat] && a.cat !== "bill" ? a.cat : "todo", repeat: a.repeat && REPEATS[a.repeat] ? a.repeat : "", notes: cut(a.notes, 2000), amount, ...(!bill && stepList(a.steps).length ? { steps: stepList(a.steps) } : {}),
+      ...(!bill && time == null && d.tasks.some((t) => t.id === a.after && t.cat !== "bill" && !t.tally) ? { after: a.after, says: cut(d.tasks.find((t) => t.id === a.after).title, 80) } : {}) };
   }
+  if (a.do === "steps") { const t = d.tasks.find((x) => x.id === a.id), steps = stepList(a.steps); return t && !t.tally && t.cat !== "bill" && steps.length && (t.steps || []).length + steps.length <= 20 ? { do: "steps", id: t.id, title: t.title, steps } : null; }
   if (a.do === "idea") return title ? { do: "idea", title, notes: cut(a.notes, 2000) } : null;
   if (a.do === "move") {
     const t = d.tasks.find((x) => x.id === a.id); if (!t || t.tally || !isDay(a.date, day) || time === undefined) return null;
@@ -87,7 +91,8 @@ export function readReply(text, d, day) {
 const when = (date, time) => `${midSentence(date)}${time != null ? " at " + fmtTime(time) : ""}`;
 /** A proposed change in plain words, and the word for its button. */
 export function describe(a) {
-  if (a.do === "task") return [`Add “${a.title}” for ${when(a.date, a.time)}${a.repeat ? ", " + REPEATS[a.repeat].toLowerCase() : ""}`, "Add it"];
+  if (a.do === "steps") return [`Add ${a.steps.length === 1 ? "a step" : `${a.steps.length} steps`} to “${a.title}”: ${a.steps.join("; ")}`, "Add them"];
+  if (a.do === "task") return [`Add “${a.title}” for ${when(a.date, a.time)}${a.says ? `, right after ${a.says}` : ""}${a.repeat ? ", " + REPEATS[a.repeat].toLowerCase() : ""}${a.steps ? `, with ${a.steps.length} ${a.steps.length === 1 ? "step" : "steps"}: ${a.steps.join("; ")}` : ""}`, "Add it"];
   if (a.do === "bill") return [`Add the bill “${a.title}”, due ${midSentence(a.date)}${a.repeat ? ", " + REPEATS[a.repeat].toLowerCase() : ""}`, "Add it"];
   if (a.do === "idea") return [`Save “${a.title}” to On my mind`, "Save it"];
   if (a.do === "move") return [`Move “${a.title}” to ${when(a.date, a.time)}`, "Move it"];

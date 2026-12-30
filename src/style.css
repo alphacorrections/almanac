@@ -439,3 +439,24 @@ body[data-sheet=paige] #toast { bottom: calc(var(--safe-b) + 156px); }   /* clea
 .asks { padding-left: 20px; list-style: disc; display: flex; flex-direction: column; gap: 5px; }
 @media (prefers-reduced-motion: reduce) { .shape { transition: none; } }
 [data-lay=two] .page > .headblock > .seg { width: calc(50% - 14px); }
+
+/* ---------- steps, habits that follow something, dragging ---------- */
+.steplist { grid-column: 2 / -1; padding-left: 60px; position: relative; display: flex; flex-direction: column; } .loose .steplist { grid-column: 1 / -1; }
+.steplist::before { content: ""; position: absolute; left: 22.5px; top: 0; bottom: 4px; border-left: 3px dotted var(--sub); opacity: .7; }
+.stepbar { min-height: 44px; display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--sub); } .pips { display: flex; gap: 3px; flex-wrap: wrap; }
+.pips i { width: 11px; height: 11px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--paper); } .pips i.on { background: var(--c); }
+.stp { min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 4px 0; line-height: 1.25; } .stp > i { flex: none; width: 21px; height: 21px; border: 2px solid var(--ink); border-radius: 6px 8px 7px 9px; background: var(--paper); display: grid; place-items: center; }
+.stp.on > i { background: var(--c); color: var(--markink); } .stp.on > span { text-decoration: line-through; color: var(--sub); }
+.then .shape { width: 40px; height: 40px; margin: 0 4px; } .then { position: relative; margin-top: 6px; } .then::before { content: ""; position: absolute; left: 88.5px; top: -8px; height: 12px; border-left: 3px solid var(--ink); } .loose .then::before { left: 22.5px; } .then .at { text-align: right; padding-right: 10px; }
+.blk[data-drag] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.blk.lift { position: relative; z-index: 5; pointer-events: none; opacity: .95; } .blk.lift .open { background: var(--paper); border-radius: 26px; box-shadow: 0 0 0 2px var(--ink); } .blk.lift .shape { background: var(--c); color: var(--markink); } .blk.lift :is(.at, .tick, .steplist) { visibility: hidden; }
+.blk.lift.small .open { background: none; box-shadow: none; } .blk.lift.small .txt, .blk.lift.small .nowtag { visibility: hidden; } .blk.lift.small .shape { height: 40px; width: 40px; }
+.dragging { cursor: grabbing; -webkit-user-select: none; user-select: none; } .hit { outline: 3px solid var(--ink); outline-offset: -3px; border-radius: 14px; background: var(--soft); }
+#dragtag { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: var(--pill); background: var(--ink); color: var(--ground); font-weight: 700; font-size: 18px; pointer-events: none; white-space: nowrap; }
+[data-lay=two] #dragtag { left: 25%; } [data-lay=wide] #dragtag { left: 28%; }
+.steprow { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; } .steprow input { flex: 1; }
+.lookbtn { display: flex; align-items: center; gap: 12px; min-height: 52px; text-decoration: underline; text-underline-offset: 3px; } .lookbtn .shape { background: var(--c); color: var(--markink); }
+.picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; margin-top: 8px; } .picks button { min-height: 46px; border: 2px solid transparent; border-radius: 14px; display: grid; place-items: center; } .picks button[aria-pressed=true] { border-color: var(--ink); background: var(--soft); }
+.picks .auto { font-weight: 700; font-size: 14px; } .picks .ink-dot { width: 44px; height: 44px; min-height: 44px; justify-self: center; border-color: var(--ink); border-radius: 50%; } .picks .ink-dot[aria-pressed=true] { background: var(--c); }
+.fromme { margin: 8px 0 0; } .fromme blockquote { margin: 0; font: 400 27px/1.2 var(--brush); white-space: pre-wrap; } .btns.end { justify-content: flex-end; }
+.waits li { border-bottom: 2px dotted var(--dot); } .waits li:last-child { border-bottom: 0; } details summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }

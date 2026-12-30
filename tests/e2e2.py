@@ -652,6 +652,160 @@ def flow(b, store):
     q.context.close()
 
 
+def finger(p, sel, dy=0, to=None, hold=450, shot=None):
+    """A real touch: hold, slide by dy (or onto another element), let go. Returns what the tag said last."""
+    e = p.locator(sel).first
+    box = e.bounding_box()
+    x, y = box["x"] + 24, box["y"] + min(24, box["height"] / 2)
+    c = p.context.new_cdp_session(p)
+    touch = lambda kind, *pts: c.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": a, "y": b} for a, b in pts]})
+    touch("touchStart", (x, y))
+    p.wait_for_timeout(hold)
+    if to:
+        t = p.locator(to).first.bounding_box()
+        x2, y2 = t["x"] + t["width"] / 2, t["y"] + t["height"] / 2
+    else:
+        x2, y2 = x, y + dy
+    for i in range(1, 9):
+        touch("touchMove", (x + (x2 - x) * i / 8, y + (y2 - y) * i / 8))
+        p.wait_for_timeout(16)
+    said = p.evaluate("(document.querySelector('#dragtag') || {}).textContent || ''")
+    if shot:
+        snap(p, shot)
+    touch("touchEnd")
+    p.wait_for_timeout(420)
+    return said
+
+
+def more(b, store):
+    """Steps, habits that follow something, dragging, icons and colors, hard days."""
+    me = busy(store, "more@example.com")
+    p = start(b, email=me)
+    see(p, ".flow", "Groceries")
+    blk = lambda name: p.locator(".blk", has=p.locator(".txt b", has_text=name))
+
+    # steps
+    blk("Groceries").locator(".open").click()
+    for i, w in enumerate(("Make a list", "Drive over", "Put it all away")):
+        p.click("[data-act=step-add]") if i == 0 else p.keyboard.press("Enter")
+        p.keyboard.type(w)
+    p.click("[data-act=step-add]")   # an empty one is dropped
+    ok(p.locator(".steprow").count() == 4, "steps can be typed one after another", str(p.locator(".steprow").count()))
+    p.click("[data-act=look]")
+    p.click('.picks [data-v=gift]')
+    p.click('.picks [data-v=red]')
+    audit(p, "a to-do with steps and a look")
+    snap(p, "71-steps-sheet")
+    p.locator(".lookpart").scroll_into_view_if_needed()
+    snap(p, "72-look-sheet")
+    save(p)
+    ok("0 of 3 steps" in blk("Groceries").inner_text(), "the block shows its steps", blk("Groceries").inner_text())
+    ok("--c:var(--red)" in blk("Groceries").get_attribute("style").replace(" ", ""), "and the color picked for it", blk("Groceries").get_attribute("style"))
+    blk("Groceries").locator(".stepbar").click()
+    blk("Groceries").locator(".stp", has_text="Make a list").click()
+    ok("1 of 3 steps" in blk("Groceries").inner_text() and blk("Groceries").locator(".tick").get_attribute("aria-checked") == "false", "ticking a step counts it")
+    audit(p, "steps open on the timeline")
+    blk("Groceries").scroll_into_view_if_needed()
+    p.evaluate("scrollBy(0, 150)")
+    snap(p, "73-steps-open")
+    blk("Groceries").locator(".stp", has_text="Drive over").click()
+    blk("Groceries").locator(".stp", has_text="Put it all away").click()
+    ok(blk("Groceries").locator(".tick").get_attribute("aria-checked") == "true" and see(p, "#toast", "done today"), "the last step finishes the whole thing")
+
+    # habits that follow something
+    p.evaluate("scrollTo(0, 0)")
+    quick(p, "task", "Vitamins every day after coffee")
+    names = p.eval_on_selector_all(".flow .blk .txt b", "(a) => a.map((e) => e.textContent)")
+    ok(names[names.index("Coffee and journal") + 1] == "Vitamins" and "After Coffee and journal" in blk("Vitamins").inner_text(), "typing 'after coffee' ties it to the coffee", str(names))
+    blk("Coffee and journal").locator(".tick").click()
+    blk("Coffee and journal").locator(".tick").click()
+    ok(see(p, "#toast", "Next: Vitamins."), "finishing the coffee says what comes next", text(p, "#toast"))
+    p.click(".add")
+    p.fill("#f-title", "Floss")
+    p.select_option("#f-after", "~")
+    p.fill("#f-cue", "brush my teeth")
+    audit(p, "a habit with its own cue")
+    snap(p, "74-after-sheet")
+    save(p)
+    ok("After I brush my teeth" in blk("Floss").inner_text(), "or to a cue in their own words", blk("Floss").inner_text())
+    audit(p, "habits on the timeline")
+
+    # dragging
+    p.wait_for_function("!document.querySelector('#toast').textContent", timeout=9000)
+    blk("Dinner with Sam").scroll_into_view_if_needed()
+    p.evaluate("scrollBy(0, 120)")
+    said = finger(p, '.blk:has-text("Dinner with Sam") .shape', dy=60, shot="75-drag")
+    now = blk("Dinner with Sam").locator(".at b").inner_text()
+    ok(said and said == now and now != "6:30 PM", "holding a block and sliding it changes the time", f"{said} / {now}")
+    ok(see(p, "#toast", "Dinner with Sam: " + now), "and says where it went")
+    p.click("#toast [data-act=undo]")
+    ok(blk("Dinner with Sam").locator(".at b").inner_text() == "6:30 PM", "Undo puts it back")
+    finger(p, '.blk:has-text("Dinner with Sam") .shape', dy=60, hold=60)
+    ok(blk("Dinner with Sam").locator(".at b").inner_text() == "6:30 PM" and not p.query_selector(".sheet"), "a quick swipe only scrolls")
+    p.evaluate("scrollTo(0, 0)")
+    p.wait_for_timeout(200)
+    finger(p, '.blk:has-text("Order cat food") .shape', to='.day[data-day="2026-12-31"]', shot="76-drag-day")
+    ok(blk("Order cat food").count() == 0 and see(p, "#toast", "Thu, Dec 31"), "a block can be dropped on a day of the week", text(p, "#toast"))
+    p.click('.day[data-day="2026-12-31"]')
+    ok(see(p, ".flow", "Order cat food"), "and it's there")
+    finger(p, '.blk:has-text("Wake up") .shape', dy=70)
+    ok(see(p, "#toast", "just this once"), "moving a repeat only moves that day", text(p, "#toast"))
+    ok(p.query_selector(".sheet") is None, "letting go never opens the card")
+    p.click('.day[data-day="2027-01-01"]')
+    ok(blk("Wake up").locator(".at b").inner_text() == "7:30 AM", "the other days stay put")
+
+    # hard days
+    tab(p, "today")
+    p.click("[data-act=hard]")
+    ok(see(p, ".sheet", "write yourself something you know is true"), "with nothing written yet, it says when to write one")
+    p.fill("#f-line", "You have gotten through every hard day so far.")
+    p.click("form[data-form=line] .btn")
+    ok(see(p, ".fromme blockquote", "gotten through every hard day"), "a line is kept and shown")
+    audit(p, "a hard day")
+    snap(p, "77-hard")
+    waits = p.locator(".waits li").all_inner_texts()
+    ok("Prepare presentation" in waits and "Dinner with Sam" not in waits and "Phone bill" not in waits, "events and bills stay put", str(waits))
+    p.locator(".waits li", has_text="Prepare presentation").locator("input").uncheck()
+    p.click("[data-act=lighten]")
+    left = p.eval_on_selector_all(".flow .blk:not(.done) .txt b", "(a) => a.map((e) => e.textContent)")
+    ok(sorted(left) == ["Dinner with Sam", "Phone bill", "Prepare presentation"], "the rest comes off today", str(left))
+    p.click("#toast [data-act=undo]")
+    ok(blk("Stretch").count() == 1 and blk("Floss").count() == 1, "and Undo brings it all back")
+    p.locator(".mk", has_text="Mood").click()
+    p.click('.pickv[data-v=sad]')
+    close(p)
+    ok(see(p, ".fromme blockquote", "gotten through every hard day") and see(p, ".fromme", "Make today lighter"), "a sad cat brings the line back on its own")
+    p.evaluate("scrollTo(0, 0)")
+    p.wait_for_function("!document.querySelector('#toast').textContent", timeout=9000)
+    snap(p, "78-hard-today")
+    audit(p, "today on a hard day")
+    p.click(".top [data-act=paige]")
+    store.replies.append("Here.\n```almanac\n" + json.dumps({"do": "steps", "id": "seed5", "steps": ["Open the slides", "Write three headlines"]}) + "\n```")
+    ask(p, "Break it down")
+    see(p, ".offer", "Open the slides")
+    ok("gotten through" not in json.dumps(store.asked[-1]), "pAIge is never sent those lines")
+    p.click(".offer .btn")
+    close(p)
+    ok("0 of 2 steps" in blk("Prepare presentation").inner_text(), "pAIge can add steps to something", blk("Prepare presentation").inner_text())
+    ok(e2e.sync_now(p), "all of it syncs")
+    p.context.close()
+    for size in ("open", "side", "iphone"):
+        q = start(b, size, email=me)
+        see(q, ".flow", "Floss")
+        audit(q, f"{size}, steps and habits")
+        snap(q, f"79-{size}-more", size)
+        q.locator(".blk", has_text="Groceries").locator(".open").click()
+        q.click("[data-act=look]")
+        audit(q, f"{size}, the to-do card")
+        close(q)
+        q.context.close()
+    q = start(b, email=me, at=NIGHT)
+    q.locator(".blk", has_text="Prepare presentation").locator(".stepbar").click()
+    low = q.evaluate(CONTRAST, [".stepbar", ".stp span", ".fromme blockquote", ".fromme .sub", ".then .at"])
+    ok(not low, "night: steps and lines are readable", str(low))
+    q.context.close()
+
+
 def night(b, store):
     """After sunset the app turns navy. The new screens have to stay readable there too."""
     p = start(b, email="scrap@example.com", at=NIGHT)
@@ -705,7 +859,7 @@ def wait_plan(p, store, uid, good, ms=12000):
 
 def main(b, store):
     which = [a for a in sys.argv[1:] if a != "shots"]
-    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links), ("spotter", spotter), ("flow", flow)):
+    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links), ("spotter", spotter), ("flow", flow), ("more", more)):
         if not which or name in which:
             fn(b, store)
     print(f"\npassed {e2e.passed}, failed {len(e2e.failed)}")

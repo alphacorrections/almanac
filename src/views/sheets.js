@@ -1,6 +1,7 @@
 // The cards that slide up: editing a to-do, adding pages, settings.
 import { ago, dayName, fmtDay, fmtDur, fmtTime, hhmm, midSentence, nowMin, today } from "../dates.js";
-import { CATS, REPEATS, dayTasks, durOf, isDone, lateToday } from "../plan.js";
+import { CATS, COLORNAMES, REPEATS, colorOf, dayTasks, durOf, fallsOn, isDone, lateToday } from "../plan.js";
+import { ICONS, iconOf } from "../flow.js";
 import { all, get, prefs, ui } from "../store.js";
 import { COLORS, KINDS, PRESETS, mark } from "../trackers.js";
 import { cat, cup, doodle, jar, leaf, moonMark, puff, scrap, square } from "../draw.js";
@@ -15,7 +16,7 @@ import { PUSH } from "../push.js";
 import { STICKERS, TAPES, stickerArt } from "./scrap.js";
 import { TALLY, linked } from "../tally.js";
 import { SPOT, hm, liftLine, nightOn, spotOn, workoutLine, workoutsOn } from "../spotter.js";
-import { tasks } from "./parts.js";
+import { canWait, dayOf, lines, tasks } from "./parts.js";
 import { dayPanel, savedIn } from "./pages.js";
 import { isOpen, locks } from "./journal.js";
 
@@ -23,6 +24,20 @@ const bar = (name, done) => `<div class="between bar"><h2>${name}</h2>${done ? b
 const f = (id, label, x, k, more = "") => field(id, label, `<input id="${id}" name="${k}" value="${esc(x.f[k] ?? "")}" autocomplete="off" ${more}>`);
 const DURS = [5, 15, 30, 45, 60, 90, 120, 240];
 const swatch = (x) => `<div class="field"><p class="lab">Color</p><div class="chips">${COLORS.map((c) => `<button type="button" class="ink-dot" data-act="f" data-k="color" data-v="${c}" aria-pressed="${x.f.color === c}" aria-label="${c}" style="--c:var(--${c})"></button>`).join("")}</div></div>`;
+
+/** What a to-do looks like on the page: a drawing and a marker color, picked for it unless someone changes them. */
+const lookPart = (x) => { const v = x.f, col = colorOf(v), t = { ...v, title: v.title || "" };
+  return `<div class="field lookpart" style="--c:var(--${col})"><p class="lab">Look</p><button type="button" class="lookbtn" data-act="look" aria-expanded="${!!x.look}"><span class="shape" style="--h:48px" aria-hidden="true">${ic(iconOf(t), 22)}</span><span>${x.look ? "Done picking" : "Change the icon or color"}</span></button>
+    ${x.look ? `<div class="picks" role="group" aria-label="Icon"><button type="button" class="auto" data-act="f" data-k="icon" data-v="" aria-pressed="${!v.icon}">Auto</button>${ICONS.map((n) => `<button type="button" data-act="f" data-k="icon" data-v="${n}" aria-pressed="${v.icon === n}" aria-label="${n}">${ic(n, 22)}</button>`).join("")}</div>
+    <div class="picks" role="group" aria-label="Color"><button type="button" class="auto" data-act="f" data-k="color" data-v="" aria-pressed="${!v.color}">Auto</button>${COLORNAMES.map((c) => `<button type="button" class="ink-dot" data-act="f" data-k="color" data-v="${c}" aria-pressed="${v.color === c}" aria-label="${c}" style="--c:var(--${c})"></button>`).join("")}</div>` : ""}</div>`; };
+/** "Right after": something else on the same day, or a cue in their own words. Only for things without a time. */
+const afterPart = (x) => { const v = x.f, day = x.day || v.date, own = v.afterId === "~" || (!v.afterId && v.after), list = dayTasks(tasks(), day).concat(v.repeat ? tasks().filter((t) => t.repeat && !fallsOn(t, day)) : []).filter((t) => !t.tally && t.cat !== "bill" && t.id !== x.id && t.afterId !== x.id), seen = new Set();
+  const opts = list.filter((t) => { const k = t.origin || t.id; return k !== x.id && !seen.has(k) && seen.add(k); }), pick = own ? "~" : v.afterId || "";
+  return `${field("f-after", "Right after (optional)", `<select id="f-after" name="afterId" data-live="1"><option value="">Nothing, any time is fine</option>${opts.map((t) => `<option value="${esc(t.origin || t.id)}"${pick === (t.origin || t.id) ? " selected" : ""}>${esc(t.title)}</option>`).join("")}<option value="~"${pick === "~" ? " selected" : ""}>Something else…</option></select>`)}
+    ${own ? field("f-cue", "After I…", `<input id="f-cue" name="after" value="${esc((v.after || "").replace(/^i\s+/i, ""))}" maxlength="80" placeholder="brush my teeth" autocomplete="off">`) : `<p class="sub">Tying a habit to something you already do makes it easier to remember.</p>`}`; };
+const stepsPart = (x) => { const list = x.f.steps || [];
+  return `<div class="field"><p class="lab">Steps</p>${list.map((s, i) => `<div class="steprow" data-key="sr${esc(s.i)}"><input id="st-${esc(s.i)}" data-step="${esc(s.i)}" value="${esc(s.t)}" maxlength="200" aria-label="Step ${i + 1}" placeholder="Step ${i + 1}" autocomplete="off" enterkeyhint="next">${round("step-del", "x", `Remove step ${i + 1}`, { i: s.i })}</div>`).join("")}
+    <div class="btns">${list.length < 20 ? btn("step-add", `${ic("plus", 18)} Add a step`, "line") : ""}${x.id && CLOUD.on() ? btn("pg-steps", "Ask pAIge to break it down", "quiet") : ""}</div></div>`; };
 
 export const SHEETS = {
   task(x) {
@@ -33,9 +48,12 @@ export const SHEETS = {
       <div class="two">${field("f-date", v.repeat ? "Starts" : bill ? "Due" : "Day", `<input id="f-date" name="date" type="date" value="${esc(v.date)}" required>`)}
       ${bill ? field("f-amt", "Amount (optional)", `<input id="f-amt" name="amount" data-as="num" inputmode="decimal" value="${esc(v.amount ?? "")}" autocomplete="off">`) : field("f-time", "Time (optional)", `<input id="f-time" name="time" data-as="time" data-live="1" type="time" value="${hhmm(v.time)}">`)}</div>
       ${bill || v.time == null || !remindOf(prefs()).on ? "" : field("f-remind", "Remind me", `<select id="f-remind" name="remind">${[["", `The usual (${LEADS.find((l) => l[0] === remindOf(prefs()).lead)[1].toLowerCase()})`], ...LEADS, ["off", "Don’t remind me"]].map(([k, n]) => `<option value="${k}"${String(v.remind ?? "") === String(k) ? " selected" : ""}>${n}</option>`).join("")}</select>`)}
+      ${bill || v.time != null ? "" : afterPart(x)}
       ${bill ? "" : `<div class="field"><p class="lab">How long</p><div class="chips" role="group" aria-label="How long">${durs.map((n) => chip("f", fmtDur(n), v.dur === n, { k: "dur", v: n }, "plain")).join("")}</div></div>`}
       ${field("f-rep", "Repeats", `<select id="f-rep" name="repeat" data-live="1">${Object.entries(REPEATS).map(([k, n]) => `<option value="${k}"${(v.repeat || "") === k ? " selected" : ""}>${n}</option>`).join("")}</select>`)}
+      ${bill ? "" : stepsPart(x)}${lookPart(x)}
       ${field("f-notes", "Notes", `<textarea id="f-notes" name="notes" maxlength="5000">${esc(v.notes)}</textarea>`)}
+      ${rep && x.times > 1 ? `<p class="sub">Done ${x.times} times so far. Habits often take two months or more to feel automatic, and it varies a lot.</p>` : ""}${isNew || bill ? "" : '<p class="sub">You can also hold a block on the day’s timeline and slide it to a new time.</p>'}
       ${rep ? '<p class="sub">Saving changes every repeat.</p>' : ""}
       <div class="btns"><button class="btn">${isNew ? "Add it" : "Save"}</button>${isNew && !bill && !x.idea ? btn("to-idea", "Not sure when", "line") : ""}${rep ? btn("skip", `Skip ${midSentence(x.day)}`, "line") : ""}${isNew ? "" : btn("del", rep ? "Delete all repeats" : "Delete", "quiet")}</div></form>`;
   },
@@ -111,6 +129,17 @@ export const SHEETS = {
     const n = nightOn(x.day); if (!n) return `${bar("Last night", true)}<p>Nothing from Spotter for this night.</p>`;
     const rows = [["Slept", n.minutes ? hm(n.minutes) : ""], ["Sleep score", n.score], ["Readiness", n.readiness], ["Resting heart rate", n.hr], ["HRV", n.hrv ? `${n.hrv} ms` : ""], ["Steps", n.steps ? n.steps.toLocaleString("en-US") : ""]].filter((r) => r[1]);
     return `${bar(`Night before ${fmtDay(x.day, { weekday: "long" })}`, true)}<ul class="hist">${rows.map(([k, v]) => `<li data-key="${k}"><span>${k}</span><b>${v}</b></li>`).join("")}</ul><p class="sub">From your Oura ring, through Spotter. pAIge is never sent any of this, because Oura doesn’t allow its data to go to an AI.</p>`;
+  },
+  /** For a hard day: something they wrote to themselves, and a way to put things down. */
+  hard(x) {
+    const mine = lines(), it = mine.length ? mine[(x.n || 0) % mine.length] : null, later = canWait();
+    return `${bar("For a hard day", true)}
+      ${it ? `<figure class="box tape fromme"><blockquote>${esc(it.text)}</blockquote><figcaption class="sub">You wrote this ${midSentence(dayOf(it.made)) === "today" ? "today" : `on ${fmtDay(dayOf(it.made), { month: "long", day: "numeric" })}`}.</figcaption></figure>${mine.length > 1 ? `<div class="btns">${btn("line-next", "Another one", "line")}</div>` : ""}` : `<p>Nothing here yet. On a good day, write yourself something you know is true. It’ll be here when you need it.</p>`}
+      <form data-form="line" class="stack">${field("f-line", it ? "Write another" : "Write one", `<textarea id="f-line" name="line" maxlength="300" placeholder="Something you’d want to hear from yourself">${esc(x.f.line)}</textarea>`)}<div class="btns"><button class="btn">Keep it</button></div></form>
+      ${later.length ? `<hr><h3>Make today lighter</h3><p class="sub">Uncheck what can’t wait. The rest moves to tomorrow, and repeats just skip today.</p><ul class="waits">${later.map((t) => `<li data-key="wt${esc(t.id)}"><label class="check"><input type="checkbox" data-wait="${esc(t.id)}"${x.keep && x.keep[t.id] ? "" : " checked"}><span>${esc(t.title)}</span></label></li>`).join("")}</ul><div class="btns">${btn("lighten", "Lighten today")}</div>` : ""}
+      <hr><div class="btns">${btn("jr-day", "Write in your journal", "line", { day: today() })}</div>
+      ${mine.length ? `<details><summary>Everything you’ve written</summary><ul class="hist">${mine.map((l) => `<li data-key="ln${esc(l.id)}"><span>${esc(l.text)}</span>${round("line-del", "trash", "Delete this line", { id: l.id })}</li>`).join("")}</ul></details>` : ""}
+      <p class="sub">These are saved with your to-dos, not locked like your journal. pAIge never sees them. If it’s more than a hard day, you can call or text 988 any time in the US.</p>`;
   },
   owed(x) {
     const t = tasks().find((k) => k.id === x.id); if (!t) return `${bar("Due date", true)}<p>Tally doesn’t have this one anymore.</p>`;

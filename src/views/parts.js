@@ -1,6 +1,6 @@
 // Rows and lists used on more than one screen.
-import { dayName, fmtDay, fmtDur, fmtTime, nowMin, today } from "../dates.js";
-import { catOf, dayTasks, durOf, isDone, REPEATS } from "../plan.js";
+import { dayName, fmtDay, fmtDur, fmtTime, nowMin, today, ymd } from "../dates.js";
+import { catOf, colorOf, dayTasks, durOf, isDone, REPEATS, stepsOf } from "../plan.js";
 import { all, logsOf } from "../store.js";
 import { ic, sticker } from "../icons.js";
 import { mark, say } from "../trackers.js";
@@ -26,14 +26,17 @@ export function todo(t, day, { small = false, when = "", color = "" } = {}) {
 const span = (m) => (m < 720 ? "AM" : "PM");
 const clock = (m) => fmtTime(m).replace(/ [AP]M$/, "");
 /** One block on the day's timeline: when it starts and ends, a shape as long as it takes, and a tick on the right. */
-function block(t, day, { at = null, end = null, on = false, clash = "", label = "" } = {}) {
-  const done = isDone(t, day), c = catOf(t), key = t.id + day, h = at == null ? 48 : tall(t), n = nowMin(), verb = t.cat === "bill" ? "paid" : "done";
-  const meta = [on ? `${fmtDur(end - n)} left` : t.dur ? fmtDur(t.dur) : "", t.tally ? "From Tally" : t.cat && t.cat !== "todo" ? c.name : "", t.amount ? money(t.amount) : "", t.repeat ? REPEATS[t.repeat] : "", clash ? `Overlaps ${esc(clash)}` : ""].filter(Boolean).join(", ");
+function block(t, day, { at = null, end = null, on = false, clash = "", label = "", of = "" } = {}) {
+  const done = isDone(t, day), c = catOf(t), key = t.id + day, h = at == null ? 48 : tall(t), n = nowMin(), verb = t.cat === "bill" ? "paid" : "done", cue = of || (t.time == null && t.after) || "";
+  const steps = stepsOf(t, day), got = steps.filter((x) => x.done).length, open = steps.length && (S.steps[key] ?? on);
+  const meta = [on ? `${fmtDur(end - n)} left` : t.dur ? fmtDur(t.dur) : "", cue ? `After ${esc(cue)}` : "", t.tally ? "From Tally" : t.cat && t.cat !== "todo" ? c.name : "", t.amount ? money(t.amount) : "", t.repeat ? REPEATS[t.repeat] : "", clash ? `Overlaps ${esc(clash)}` : ""].filter(Boolean).join(", ");
   const when = at == null ? label : `<b>${clock(at)} <i>${span(at)}</i></b>${t.dur && h > 56 ? `<small>${clock(end % 1440)}</small>` : ""}`;
-  return `<div class="todo blk${done ? " done" : ""}${on ? " now" : ""}" data-key="t${esc(key)}" style="--h:${h}px;--c:var(--${c.c})${on ? `;--p:${Math.round((n - at) / (end - at) * 100)}%` : ""}">
+  const drag = done || t.tally ? "" : t.cat === "bill" ? ' data-drag="day"' : ' data-drag="all"';
+  return `<div class="todo blk${done ? " done" : ""}${on ? " now" : ""}${of ? " then" : ""}" data-key="t${esc(key)}" data-id="${esc(t.id)}"${drag}${at == null ? "" : ` data-at="${at}" data-end="${end}"`} style="--h:${h}px;--c:var(--${colorOf(t)})${on ? `;--p:${Math.round((n - at) / (end - at) * 100)}%` : ""}">
     <span class="at${t.dur && h > 56 ? " ends" : ""}">${when}</span>
     <button type="button" class="open" data-act="edit" data-id="${esc(t.id)}" data-day="${day}"><span class="shape" aria-hidden="true">${ic(iconOf(t), 22)}</span><span class="txt"><b>${esc(t.title)}</b>${meta ? `<small>${meta}</small>` : ""}</span>${on ? '<em class="nowtag">now</em>' : ""}</button>
-    <button type="button" class="tick" role="checkbox" aria-checked="${done}" aria-label="${esc(t.title)}, ${verb}" data-act="tick" data-id="${esc(t.id)}" data-day="${day}">${done ? `<span class="got${S.popped === key ? " pop" : ""}">${sticker(key, 32, false)}</span>` : "<i></i>"}</button></div>`;
+    <button type="button" class="tick" role="checkbox" aria-checked="${done}" aria-label="${esc(t.title)}, ${verb}" data-act="tick" data-id="${esc(t.id)}" data-day="${day}">${done ? `<span class="got${S.popped === key ? " pop" : ""}">${sticker(key, 32, false)}</span>` : "<i></i>"}</button>
+    ${steps.length && !(done && !open) ? `<div class="steplist"><button type="button" class="stepbar" data-act="steps" data-k="${esc(key)}" data-v="${open ? "" : 1}" aria-expanded="${!!open}"><span class="pips" aria-hidden="true">${steps.map((x) => `<i class="${x.done ? "on" : ""}"></i>`).join("")}</span>${got} of ${steps.length} ${steps.length === 1 ? "step" : "steps"}</button>${open ? steps.map((x) => `<button type="button" class="stp${x.done ? " on" : ""}" role="checkbox" aria-checked="${x.done}" data-key="s${esc(x.i)}" data-act="step" data-id="${esc(t.id)}" data-i="${esc(x.i)}" data-day="${day}"><i>${x.done ? ic("check", 14, 3) : ""}</i><span>${esc(x.t)}</span></button>`).join("") : ""}</div>` : ""}</div>`;
 }
 /** The day's last stop: its journal page. While the journal is locked it can't tell whether there is one, so it just invites. */
 function journalStop(day, joined) {
@@ -43,13 +46,25 @@ function journalStop(day, joined) {
 }
 /** A day from top to bottom: the things with no time, then everything else in order with the free time between. */
 export function dayFlow(list, day) {
-  const isToday = day === today(), n = nowMin(), { any, rows } = flowOf(list, day, isToday ? n : null), timed = rows.some((r) => r.k === "item");
+  const isToday = day === today(), n = nowMin(), { any, rows, of } = flowOf(list, day, isToday ? n : null), timed = rows.some((r) => r.k === "item");
   const row = (r) => (r.k === "item" ? block(r.t, day, r)
+    : r.k === "then" ? block(r.t, day, { label: "then", of: r.of })
     : r.k === "rest" ? `<div class="rest" data-key="r${esc(r.id)}" style="--h:${Math.min(26, 6 + Math.round(r.min / 3))}px"></div>`
-    : r.k === "now" ? `<div class="nowline" data-key="now"><span class="at"><b>${clock(n)} <i>${span(n)}</i></b></span><span class="dash"></span></div>`
-    : `<button type="button" class="free" data-key="f${r.from}" data-act="new-on" data-day="${day}" data-time="${r.from}" aria-label="Free from ${fmtTime(r.from)} for ${fmtDur(r.to - r.from)}. Add something"><span class="dash"></span><span class="sub">${fmtDur(r.to - r.from)} free</span>${ic("plus", 18)}</button>`);
-  return `<div class="todos flow${timed ? "" : " loose"}">${any.map((t, i) => block(t, day, { label: i ? "" : "any time" })).join("")}${any.length && timed ? '<div class="split" data-key="split"></div>' : ""}${rows.map(row).join("")}${journalStop(day, any.length || timed)}</div>`;
+    : r.k === "now" ? `<div class="nowline" data-key="now" data-at="${n}"><span class="at"><b>${clock(n)} <i>${span(n)}</i></b></span><span class="dash"></span></div>`
+    : `<button type="button" class="free" data-key="f${r.from}" data-act="new-on" data-day="${day}" data-time="${r.from}" data-at="${r.from}" data-end="${r.to}" aria-label="Free from ${fmtTime(r.from)} for ${fmtDur(r.to - r.from)}. Add something"><span class="dash"></span><span class="sub">${fmtDur(r.to - r.from)} free</span>${ic("plus", 18)}</button>`);
+  return `<div class="todos flow${timed ? "" : " loose"}" data-day="${day}">${any.map((t, i) => block(t, day, { label: of[t.id] ? "then" : i ? "" : "any time", of: of[t.id] || "" })).join("")}${any.length && timed ? '<div class="split" data-key="split"></div>' : ""}${rows.map(row).join("")}${journalStop(day, any.length || timed)}</div>`;
 }
+
+/* ---------- hard days ---------- */
+export const dayOf = (ms) => ymd(new Date(ms));
+export const lines = () => all("line").sort((a, b) => (b.made || 0) - (a.made || 0));
+/** What's left today that could wait. Events and bills have their own day, so they stay. */
+export const canWait = () => dayTasks(tasks(), today()).filter((t) => !isDone(t, today()) && !t.tally && t.cat !== "event" && t.cat !== "bill");
+/** They told a tracker it's a rough one. Nothing else is ever guessed at. */
+export const roughDay = () => {
+  const t = today(), m = leaves("tracker").find((l) => l.type === "mood"), mood = m && logsOf(m.id)[t], en = logsOf("leaf.energy")[t];
+  return ["tired", "anxious", "sad", "angry"].includes(mood) || (en != null && en !== "" && +en <= 2);
+};
 
 /** The trackers for one day, each a drawing to color in. */
 export function trackRow(day) {
