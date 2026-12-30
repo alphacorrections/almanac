@@ -459,6 +459,66 @@ def links(b, store):
     p.context.close()
 
 
+def spotter(b, store):
+    me = "spotter@example.com"
+    p = start(b, email=me)
+    store.workouts = [
+        {"id": "w1", "day": "2026-12-29", "at": "2026-12-29T12:00:00Z", "kind": "strength", "title": "Upper <b>A</b>", "minutes": 52, "sets": 18, "meters": None,
+         "best": [{"name": "Bench Press", "weight": 185, "unit": "lb", "reps": 8}, {"name": "Pull-Up", "weight": None, "unit": None, "reps": 10}]},
+        {"id": "w2", "day": "2026-12-27", "at": "2026-12-27T12:00:00Z", "kind": "cardio", "title": "Easy run", "minutes": 31, "sets": None, "meters": 5000, "best": []}]
+    store.nights = [{"day": "2026-12-29", "minutes": 443, "score": 81, "readiness": 83, "hr": 51, "hrv": 47, "steps": 6123}, {"day": "2026-12-28", "minutes": 397, "score": 70, "readiness": 64, "hr": 55, "hrv": 39, "steps": 9000}]
+    p.click(".top [data-act=settings]")
+    p.fill("#scode", "WRONG")
+    p.click("form[data-form=spotter] .btn")
+    ok(see(p, ".sheet .err", "Spotter’s Settings") and p.query_selector("#scode") is not None, "a wrong Spotter code is refused")
+    p.fill("#scode", "GOOD-SPOT")
+    p.click("form[data-form=spotter] .btn")
+    ok(toast(p, "Linked") and see(p, ".sheet", "pAIge sees your workouts, not your sleep"), "the right one links", text(p, ".sheet .err"))
+    audit(p, "settings, Spotter linked")
+    close(p)
+    page = p.locator(".group", has_text="From Spotter").inner_text()
+    ok("Slept 7 hr 23 min" in page and "Upper <b>A</b>" in page and "18 sets" in page, "last night and today's workout are on today's page", page)
+    audit(p, "today with Spotter")
+    p.locator(".group", has_text="From Spotter").scroll_into_view_if_needed()
+    snap(p, "97-today-spotter")
+    p.click("[data-act=workout]")
+    ok(see(p, ".sheet", "185 lb × 8") and see(p, ".sheet", "Body weight × 10"), "a workout opens to its best sets")
+    audit(p, "a workout")
+    close(p)
+    p.click("[data-act=ring]")
+    ok(see(p, ".sheet", "Readiness") and see(p, ".sheet", "47 ms"), "last night opens to its numbers")
+    audit(p, "last night")
+    close(p)
+    tab(p, "calendar")
+    ok("worked out" in p.get_attribute('.sq[data-day="2026-12-27"]', "aria-label") and "worked out" not in p.get_attribute('.sq[data-day="2026-12-28"]', "aria-label"), "the month marks the days with a workout")
+    p.click('.sq[data-day="2026-12-27"]')
+    ok(see(p, ".group", "3.1 mi") or see(p, ".sheet", "3.1 mi"), "and the day shows the run")
+    audit(p, "calendar with workouts")
+    snap(p, "98-calendar-spotter")
+    # pAIge: workouts yes, anything from the ring no
+    store.replies.append("Nice bench day.")
+    tab(p, "today")
+    p.click(".top [data-act=paige]")
+    ask(p, "How was my week?")
+    see(p, ".said", "Nice bench day")
+    sent = json.dumps(store.asked[-1])
+    ok("Bench Press" in sent and "Easy run" in sent, "pAIge is told about the workouts")
+    ok(not any(x in sent for x in ("7.4", "6.6", "443", "readiness", "6123", "hrv", '"hr"')), "and nothing from the Oura ring", sent[:400])
+    close(p)
+    ok(e2e.sync_now(p) and not any(x in json.dumps(r["data"]) for r in store.rows[uid_of(me)].values() for x in ("Bench", "Easy run", "readiness")), "what Spotter sends isn't copied into Almanac's database")
+    q = start(b, "open", email=me)
+    ok(see(q, ".group", "Slept 7 hr 23 min", 15000), "a second device picks up the link")
+    audit(q, "open Duo with Spotter")
+    snap(q, "99-open-spotter", "open")
+    q.context.close()
+    p.click(".top [data-act=settings]")
+    p.click("[data-act=spot-off]")
+    ok(toast(p, "unlinked") and p.query_selector("#scode") is not None, "it can be unlinked")
+    close(p)
+    ok(p.locator("[data-act=ring]").count() == 0, "and what it showed goes away")
+    p.context.close()
+
+
 def night(b, store):
     """After sunset the app turns navy. The new screens have to stay readable there too."""
     p = start(b, email="scrap@example.com", at=NIGHT)
@@ -512,7 +572,7 @@ def wait_plan(p, store, uid, good, ms=12000):
 
 def main(b, store):
     which = [a for a in sys.argv[1:] if a != "shots"]
-    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links)):
+    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links), ("spotter", spotter)):
         if not which or name in which:
             fn(b, store)
     print(f"\npassed {e2e.passed}, failed {len(e2e.failed)}")

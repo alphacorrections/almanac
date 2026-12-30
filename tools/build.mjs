@@ -12,7 +12,7 @@ const cfg = JSON.parse(read("almanac.config.json"));
 const { version } = JSON.parse(read("version.json"));
 const out = await build({
   entryPoints: [path.join(root, "src/main.js")], bundle: true, format: "iife", target: ["es2020", "safari15"], minify: true, write: false, legalComments: "none",
-  define: { __URL__: JSON.stringify(arg("url") ?? cfg.url), __KEY__: JSON.stringify(arg("key") ?? cfg.key), __TALLY__: JSON.stringify(arg("tally") ?? cfg.tally), __VERSION__: JSON.stringify(version) },
+  define: { __URL__: JSON.stringify(arg("url") ?? cfg.url), __KEY__: JSON.stringify(arg("key") ?? cfg.key), __TALLY__: JSON.stringify(arg("tally") ?? cfg.tally), __SPOTTER__: JSON.stringify(arg("spotter") ?? cfg.spotter), __VERSION__: JSON.stringify(version) },
 });
 const js = out.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
 const html = read("src/index.template.html").replace("/*__CSS__*/", () => read("src/style.css")).replace("/*__JS__*/", () => js);

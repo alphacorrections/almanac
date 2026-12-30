@@ -49,7 +49,10 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - The Tally link: Tally's Settings makes a code, and Almanac's Settings takes it. Tally's `almanac` function answers
   with the name, date and amount of each bill and card payment due, and nothing else. The dates are kept on the phone,
   not in Almanac's database. Ticking one off here doesn't tell Tally.
-- `almanac.config.json` holds the project's address and its publishable key, and Tally's address. That key is meant to be public;
+- The Spotter link works the same way (Spotter's Settings, Almanac). `src/spotter.js` shows finished workouts and Oura
+  nights, and colors in Gym and Sleep. A day logged by hand wins. Oura's API terms don't allow its data to go to an AI
+  model, so nothing from the ring is ever put in what pAIge is sent; the browser tests check that.
+- `almanac.config.json` holds the project's address and its publishable key, and Tally's and Spotter's addresses. That key is meant to be public;
   the database's row rules are what keep each book private.
 - Sign-in is a code by email, with no password. The emails go out through the SMTP settings in Supabase Auth.
 - `version.json` is how an open app learns there's an update. Change it with every release.

@@ -387,3 +387,7 @@ body[data-sheet=paige] #toast { bottom: calc(var(--safe-b) + 156px); }   /* clea
 .copyrow span { min-width: 0; } .copyrow small { display: block; color: var(--sub); } .copyrow code { overflow-wrap: anywhere; font: 600 14px/1.35 ui-monospace, Menlo, monospace; user-select: all; -webkit-user-select: all; }
 .copyrow .btn { flex: none; padding: 0 12px; }
 .steps { padding-left: 22px; display: flex; flex-direction: column; gap: 8px; } .steps ul { padding-left: 18px; display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+
+/* ---------- workouts from Spotter ---------- */
+.sq > b { position: relative; } .sq .gym { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 1px; width: 15px; height: 15px; display: grid; place-items: center; border-radius: 50%; background: var(--mint); color: var(--markink); }
+.wkout { display: flex; align-items: center; gap: 6px; min-height: 44px; text-align: left; } .wkout .ic { flex: none; padding: 1px; border-radius: 50%; background: var(--mint); color: var(--markink); }

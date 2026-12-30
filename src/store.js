@@ -64,7 +64,10 @@ function index() {
   return (idx = { kinds, logs });
 }
 export const all = (kind) => index().kinds[kind] || [];
-export const logsOf = (leaf) => index().logs[leaf] || {};
+/** Days another app filled in (Spotter), by tracker. A day logged by hand always wins, even one cleared by hand. */
+export const extra = {};
+export const ownLogs = (leaf) => index().logs[leaf] || {};
+export const logsOf = (leaf) => (extra[leaf] ? { ...extra[leaf], ...ownLogs(leaf) } : ownLogs(leaf));
 export const get = (id) => { const x = items.get(id); return x && !x.deleted ? { ...x.data, id } : null; };
 export const prefs = () => ({ theme: "lilac", night: "sunset", ...(items.get("prefs") ? items.get("prefs").data : {}) });
 
@@ -83,7 +86,7 @@ export const setPrefs = (more) => put("setting", "prefs", { ...prefs(), ...more 
 export function take(x) { set(x); idx = null; }
 export function sent(id, at) { const x = items.get(id); if (x && x.at === at) set({ ...x, dirty: false }); } // edited again meanwhile: stays waiting
 export async function clearAll() {
-  await settled(); items.clear(); idx = null; delete ui.cursor; delete ui.owner; delete ui.due; saveUi();
+  await settled(); items.clear(); idx = null; delete ui.cursor; delete ui.owner; delete ui.due; delete ui.spot; for (const k in extra) delete extra[k]; saveUi();
   await tx("items", "readwrite", (s) => { s.clear(); }); await keyRing.clear();
   await tx("blobs", "readwrite", (s) => { s.clear(); }); await tx("pics", "readwrite", (s) => { s.clear(); });
 }

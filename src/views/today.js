@@ -3,7 +3,7 @@ import { catOf, comingUp, dayTasks, isDone, lateToday, leftOver } from "../plan.
 import { all, ui } from "../store.js";
 import { moon, night } from "../theme.js";
 import { S, btn, bubble, empty, esc, money, quick, title, tools } from "../ui.js";
-import { ideaRow, leaves, tasks, todo, trackRow } from "./parts.js";
+import { ideaRow, leaves, spotterDay, tasks, todo, trackRow } from "./parts.js";
 
 function catchup(list) {
   const t = today(); if (S.day !== t) return "";
@@ -33,6 +33,6 @@ export function todayView() {
   return {
     head: `<header class="top">${title(dayName(d), `${fmtDay(d, { weekday: "long", month: "long", day: "numeric" })}${night && d === t ? `<span class="moon">, ${moon().toLowerCase()}</span>` : ""}`)}${tools()}</header>${week(d)}${quick("task", `Add something for ${midSentence(d)}`, "Add a to-do")}`,
     left: `${welcome}${catchup(list)}<section class="group">${mine.length ? `<div class="todos">${mine.map((x) => todo(x, d)).join("")}</div><p class="sub count">${done === mine.length ? "All done." : `${done} of ${mine.length} done.`}</p>` : fresh ? "" : empty("Nothing planned. Try typing “Laundry tomorrow at 4pm”.")}</section>`,
-    right: `${trackRow(d)}${d === t ? comingUpList(list) : ""}${ideas.length ? `<section class="group"><h2>On my mind</h2><div class="todos">${ideas.slice(0, 4).map(ideaRow).join("")}</div>${ideas.length > 4 ? btn("leaf", `See all ${ideas.length}`, "quiet", { id: "ideas" }) : ""}</section>` : ""}`,
+    right: `${trackRow(d)}${spotterDay(d)}${d === t ? comingUpList(list) : ""}${ideas.length ? `<section class="group"><h2>On my mind</h2><div class="todos">${ideas.slice(0, 4).map(ideaRow).join("")}</div>${ideas.length > 4 ? btn("leaf", `See all ${ideas.length}`, "quiet", { id: "ideas" }) : ""}</section>` : ""}`,
   };
 }

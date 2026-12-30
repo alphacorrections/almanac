@@ -30,7 +30,8 @@ export function contextOf(d, day, now) {
   const lists = d.leaves.filter((l) => l.what === "list").map((L) => ({ id: L.id, name: L.name, steps: L.words,
     items: d.entries.filter((e) => e.leaf === L.id).slice(-40).map((e) => ({ title: cut(e.title, 80), step: L.words[e.status || 0] })) }));
   const jars = d.jars.map((j) => ({ name: j.name, goal: j.goal, saved: Math.round(d.coins.filter((c) => c.jar === j.id).reduce((a, c) => a + c.amount, 0) * 100) / 100, by: j.by || undefined }));
-  return { today: day, weekday: fmtDay(day, { weekday: "long" }), now: fmtTime(now), todos, ideas: d.ideas.slice(-40).map((i) => ({ title: cut(i.title, 120), notes: i.notes ? cut(i.notes, 200) : undefined })),
+  const workouts = d.workouts && d.workouts.length ? { workouts: d.workouts } : {};
+  return { ...workouts, today: day, weekday: fmtDay(day, { weekday: "long" }), now: fmtTime(now), todos, ideas: d.ideas.slice(-40).map((i) => ({ title: cut(i.title, 120), notes: i.notes ? cut(i.notes, 200) : undefined })),
     trackers, moods: Object.keys(MOODS), lists, jars };
 }
 

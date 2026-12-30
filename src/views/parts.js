@@ -6,6 +6,7 @@ import { ic, sticker } from "../icons.js";
 import { mark, say } from "../trackers.js";
 import { S, and, esc, money } from "../ui.js";
 import { tallyTasks } from "../tally.js";
+import { hm, nightOn, workoutLine, workoutsOn } from "../spotter.js";
 
 export const tasks = () => [...all("task"), ...tallyTasks()];
 export const leaves = (what) => all("leaf").filter((l) => !l.away && (!what || l.what === what)).sort((a, b) => (a.order || 0) - (b.order || 0) || (a.made || 0) - (b.made || 0));
@@ -30,12 +31,20 @@ export function trackRow(day) {
   }).join("")}</div></section>`;
 }
 
+/** What Spotter knows about a day: last night, and any workouts. */
+export function spotterDay(day) {
+  const n = nightOn(day), w = workoutsOn(day); if (!n && !w.length) return "";
+  const night = n && (n.minutes ? `Slept ${hm(n.minutes)}` : "Last night"), more = n && [n.readiness ? `Readiness ${n.readiness}` : "", n.hr ? `resting heart rate ${n.hr}` : ""].filter(Boolean).join(", ");
+  return `<section class="group"><h2>From Spotter</h2><ul class="soon">${night ? `<li data-key="n${day}"><button type="button" class="open" data-act="ring" data-day="${day}"><span class="when" style="--c:var(--lilac)">${ic("moon", 17)}</span><span class="txt"><b>${night}</b>${more ? `<small>${more}</small>` : ""}</span></button></li>` : ""}${w.map((x) => `<li data-key="w${esc(x.id)}"><button type="button" class="open" data-act="workout" data-id="${esc(x.id)}" data-day="${day}"><span class="when" style="--c:var(--mint)">${ic("bolt", 17)}</span><span class="txt"><b>${esc(x.title)}</b><small>${workoutLine(x)}</small></span></button></li>`).join("")}</ul></section>`;
+}
+
 export const ideaRow = (x) => `<div class="todo idea" data-key="i${esc(x.id)}"><button type="button" class="open" data-act="edit-idea" data-id="${esc(x.id)}"><span class="txt"><b>${esc(x.title)}</b></span></button><button type="button" class="tick" data-act="place" data-id="${esc(x.id)}" aria-label="Give ${esc(x.title)} a day">${ic("cal", 21)}</button></div>`;
 
 /** What Almanac can say about a finished day, for the journal. */
 export function dayFacts(day) {
   const done = doneOn(day).map((t) => t.title), out = [];
   if (done.length) out.push(`Done: ${and(done)}.`);
+  for (const w of workoutsOn(day)) out.push(`Workout: ${w.title}${workoutLine(w) ? `, ${workoutLine(w)}` : ""}.`);
   for (const L of leaves("tracker")) {
     const v = logsOf(L.id)[day], w = say(L, v); if (!w) continue;
     out.push(L.type === "yes" ? `${L.name}: yes.` : `${L.name}: ${L.type === "note" ? w.replace(/\s*\n+\s*/g, ", ") : w.toLowerCase()}.`.replace(/([.!?])\.$/, "$1"));

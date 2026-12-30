@@ -14,6 +14,7 @@ import { LEADS, remindOf } from "../nudges.js";
 import { PUSH } from "../push.js";
 import { STICKERS, TAPES, stickerArt } from "./scrap.js";
 import { TALLY, linked } from "../tally.js";
+import { SPOT, hm, liftLine, nightOn, spotOn, workoutLine, workoutsOn } from "../spotter.js";
 import { tasks } from "./parts.js";
 import { dayPanel, savedIn } from "./pages.js";
 import { isOpen, locks } from "./journal.js";
@@ -102,6 +103,15 @@ export const SHEETS = {
   coin(x) {
     return `<form data-form="coin" class="stack">${bar(esc(x.name))}${seg("f-way", [["in", "Put in"], ["out", "Take out"]], x.f.way)}${field("f-amt", "Amount", `<input id="f-amt" name="amount" data-as="num" inputmode="decimal" value="${esc(x.f.amount ?? "")}" required>`)}<div class="btns"><button class="btn">${x.f.way === "out" ? "Take it out" : "Add it"}</button></div></form>`;
   },
+  workout(x) {
+    const w = workoutsOn(x.day).find((k) => k.id === x.id); if (!w) return `${bar("Workout", true)}<p>Spotter doesn’t have this one anymore.</p>`;
+    return `${bar(esc(w.title), true)}<p>${dayName(w.day)}${workoutLine(w) ? `, ${workoutLine(w)}` : ""}</p>${w.best.length ? `<section class="group"><h3>Best sets</h3><ul class="hist">${w.best.map((b, i) => `<li data-key="b${i}"><span>${esc(b.name)}</span><b>${esc(liftLine(b))}</b></li>`).join("")}</ul></section>` : ""}<p class="sub">From Spotter. Change it there.</p>`;
+  },
+  ring(x) {
+    const n = nightOn(x.day); if (!n) return `${bar("Last night", true)}<p>Nothing from Spotter for this night.</p>`;
+    const rows = [["Slept", n.minutes ? hm(n.minutes) : ""], ["Sleep score", n.score], ["Readiness", n.readiness], ["Resting heart rate", n.hr], ["HRV", n.hrv ? `${n.hrv} ms` : ""], ["Steps", n.steps ? n.steps.toLocaleString("en-US") : ""]].filter((r) => r[1]);
+    return `${bar(`Night before ${fmtDay(x.day, { weekday: "long" })}`, true)}<ul class="hist">${rows.map(([k, v]) => `<li data-key="${k}"><span>${k}</span><b>${v}</b></li>`).join("")}</ul><p class="sub">From your Oura ring, through Spotter. pAIge is never sent any of this, because Oura doesn’t allow its data to go to an AI.</p>`;
+  },
   owed(x) {
     const t = tasks().find((k) => k.id === x.id); if (!t) return `${bar("Due date", true)}<p>Tally doesn’t have this one anymore.</p>`;
     return `${bar(esc(t.title), true)}<p>Due <b>${midSentence(t.date)}</b>${t.amount ? `, ${money(t.amount)}` : ""}.${t.paid ? " Tally has it as paid." : ""}</p><p class="sub">This comes from Tally, so change it there. Ticking it off here is only a mark for you. It doesn’t tell Tally it’s paid.</p>`;
@@ -167,6 +177,7 @@ export const SHEETS = {
       ${p.night === "sunset" ? `<div class="btns">${ui.loc ? btn("unloc", "Forget my location", "quiet") : btn("loc", "Use my location", "line")}</div><p class="sub">${ui.loc ? "Your rough location stays on this phone." : "The time is a guess from your time zone. Your location makes it exact, and it stays on this phone."}</p>` : ""}
       <hr><h3>Reminders</h3>${remind}
       ${signed ? `<hr><h3>Tally</h3>${x.terr || TALLY.err ? `<p class="err" role="alert">${esc(x.terr || TALLY.err)}</p>` : ""}${linked() && !x.tbusy ? `<p class="sub">Linked. Your bills and card payments show on their due dates.</p><div class="btns">${btn("tally-now", "Check now", "line")}${btn("tally-off", "Unlink", "quiet")}</div>` : `<p class="sub">Show when your bills and card payments are due. In Tally, open Settings, find Almanac, and tap Link Almanac. Then put the code here.</p><form data-form="tally" class="stack">${field("tcode", "Code from Tally", '<input id="tcode" name="tcode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" required>')}<div class="btns"><button class="btn"${x.tbusy ? " disabled" : ""}>${x.tbusy ? "Linking…" : "Link it"}</button></div></form>`}
+      <hr><h3>Spotter</h3>${x.serr || SPOT.err ? `<p class="err" role="alert">${esc(x.serr || SPOT.err)}</p>` : ""}${spotOn() && !x.sbusy ? `<p class="sub">Linked. Your workouts and Oura sleep color in Gym and Sleep. A day you log by hand is kept. pAIge sees your workouts, not your sleep.</p><div class="btns">${btn("spot-now", "Check now", "line")}${btn("spot-off", "Unlink", "quiet")}</div>` : `<p class="sub">Bring in your workouts and Oura sleep. In Spotter, open Settings, Almanac, and tap Link Almanac. Then put the code here.</p><form data-form="spotter" class="stack">${field("scode", "Code from Spotter", '<input id="scode" name="scode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" required>')}<div class="btns"><button class="btn"${x.sbusy ? " disabled" : ""}>${x.sbusy ? "Linking…" : "Link it"}</button></div></form>`}
       <hr><h3>Sleep from your watch</h3><p class="sub">Your Garmin can fill in the Sleep page for you.</p><div class="btns">${btn("watch", "Set it up or check on it", "line")}</div>` : ""}
       <hr><h3>Account</h3>${x.err ? `<p class="err" role="alert">${esc(x.err)}</p>` : ""}${acct}${jr}<hr><p class="sub">Almanac ${__VERSION__}</p>`;
   },

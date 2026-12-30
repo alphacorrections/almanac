@@ -1,6 +1,6 @@
 import { addDays, fmtTime, fromHhmm, hhmm, midSentence, monthDays, monthOf, nowMin, shiftMonth, today } from "./dates.js";
 import { catchUp, isDone, leftOver, parseQuick } from "./plan.js";
-import { all, disk, get, items, keyRing, load, logsOf, newId, onChange, patch, prefs, put, remove, restore, saveUi, setPrefs, ui } from "./store.js";
+import { all, disk, extra, get, items, keyRing, load, logsOf, newId, onChange, ownLogs, patch, prefs, put, remove, restore, saveUi, setPrefs, ui } from "./store.js";
 import { ic } from "./icons.js";
 import { applyTheme } from "./theme.js";
 import { lay, readLayout, watchLayout } from "./layout.js";
@@ -15,6 +15,7 @@ import { PUSH } from "./push.js";
 import { addBlob, readBlob, tidy } from "./blobs.js";
 import { SIZES, TAPES } from "./views/scrap.js";
 import { TALLY, pullTally, tallyTasks } from "./tally.js";
+import { SPOT, logsForPaige, pullSpotter, spotFill, workoutsForPaige } from "./spotter.js";
 import { $, S, bubble, btn, esc } from "./ui.js";
 import { dayFacts, leaves, tasks } from "./views/parts.js";
 import { todayView } from "./views/today.js";
@@ -56,7 +57,7 @@ function grow() { for (const t of document.querySelectorAll("textarea.write, tex
 
 /* ---------- sheets ---------- */
 let opener = null;
-const NAMES = { owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", words: "Words", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
+const NAMES = { workout: "Workout", ring: "Last night", owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", words: "Words", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
 function sheet(kind, x = {}) {
   if (!S.sheet) opener = document.activeElement;
   S.sheet = { kind, ...x, was: x.f && JSON.stringify(x.f) }; drawSheet(true);
@@ -104,7 +105,7 @@ const hide = (k) => { const t = today(); ui.hide = { ...(ui.hide && ui.hide.day 
 
 /* ---------- pages ---------- */
 const logId = (leaf, day) => `log.${leaf}.${day}`;
-function setLog(leaf, day, v) { const id = logId(leaf, day); if (isSet(v)) put("log", id, { leaf, day, v }); else if (get(id)) remove(id); }
+function setLog(leaf, day, v) { const id = logId(leaf, day); if (isSet(v)) put("log", id, { leaf, day, v }); else if (extra[leaf] && isSet(extra[leaf][day])) put("log", id, { leaf, day, v: null }); else if (get(id)) remove(id); }
 function addLeaf(id) {
   const old = get(id), p = presetOf(id);
   if (old) return patch(id, { away: false, order: Date.now() });
@@ -251,7 +252,7 @@ document.addEventListener("pointerup", letGo); document.addEventListener("pointe
 
 /* ---------- pAIge ---------- */
 const pg = S.pg, PG = "almanac.paige";
-const planner = () => ({ tasks: tasks(), ideas: all("idea"), leaves: leaves(), logsOf, entries: all("entry"), jars: all("jar"), coins: all("coin") });
+const planner = () => ({ tasks: tasks(), ideas: all("idea"), leaves: leaves(), logsOf: (id) => logsForPaige(id, ownLogs(id)), workouts: workoutsForPaige(addDays(today(), -14)), entries: all("entry"), jars: all("jar"), coins: all("coin") });
 const pgKeep = () => { try { localStorage.setItem(PG, JSON.stringify({ uid: CLOUD.s && CLOUD.s.uid, msgs: pg.msgs.slice(-30) })); } catch (e) { /* the chat just won't be there next time */ } };
 function pgLoad() { try { const j = JSON.parse(localStorage.getItem(PG)); pg.msgs = j && CLOUD.on() && j.uid === CLOUD.s.uid && Array.isArray(j.msgs) ? j.msgs : []; } catch (e) { pg.msgs = []; } }
 const pgDraw = () => { if (S.sheet && S.sheet.kind === "paige") { drawSheet(); const box = $(".sheet"); if (box) box.scrollTop = box.scrollHeight; } };
@@ -277,7 +278,7 @@ function pgApply(was) {
   if (a.do === "task" || a.do === "bill") { put("task", id, { title: a.title, notes: a.notes, cat: a.cat, date: a.date, time: a.time, dur: a.dur, repeat: a.repeat, amount: a.amount, made: now }); return () => remove(id); }
   if (a.do === "idea") { put("idea", id, { title: a.title, notes: a.notes, made: now }); return () => remove(id); }
   if (a.do === "move") return move([{ id: a.id, date: a.date, time: a.time, from: a.from }]);
-  if (a.do === "log") { const old = logsOf(a.tracker)[a.day]; setLog(a.tracker, a.day, a.value); return () => setLog(a.tracker, a.day, old ?? null); }
+  if (a.do === "log") { const old = ownLogs(a.tracker)[a.day]; setLog(a.tracker, a.day, a.value); return () => setLog(a.tracker, a.day, old ?? null); }
   put("entry", id, { leaf: a.list, title: a.title, status: 0, made: now }); return () => remove(id);
 }
 function pgDo(i, ks) {
@@ -350,6 +351,9 @@ const ACT = {
   "remind-off"() { const x = S.sheet; remind(x, async () => { await PUSH.disable(); const s = await CLOUD.fn("push", { action: "status" }).catch(() => null); if (s && s.devices === 0) { setPrefs({ remind: { ...remindOf(prefs()), on: false } }); await PUSH.plan(true).catch(() => {}); } toast("Reminders are off on this phone."); }); },
   async "tally-off"() { setPrefs({ tally: "" }); delete ui.due; TALLY.err = ""; saveUi(); drawSheet(); render(); toast("Tally’s dates are off your calendar."); },
   async "tally-now"() { await pullTally(true); render(); if (!TALLY.err) toast("Up to date with Tally"); },
+  workout(d) { sheet("workout", { id: d.id, day: d.day }); }, ring(d) { sheet("ring", { day: d.day }); },
+  "spot-off"() { setPrefs({ spotter: "" }); delete ui.spot; SPOT.err = ""; saveUi(); spotFill(); drawSheet(); render(); toast("Spotter is unlinked"); },
+  async "spot-now"() { await pullSpotter(true); render(); if (!SPOT.err) toast("Up to date with Spotter"); },
   watch() { sheet("watch"); watchAsk("status"); },
   "watch-new"() { const x = S.sheet; watchAsk("new", (j) => { x.key = j.key; if (!get("leaf.sleep") || get("leaf.sleep").away) addLeaf("leaf.sleep"); }); },
   "watch-off"() { watchAsk("off", () => { S.sheet.key = ""; toast("Your watch is disconnected"); }); }, "watch-look"() { watchAsk("status", () => syncNow()); },
@@ -474,6 +478,13 @@ const FORM = {
   did() { const x = S.sheet, f = x.f, m = x.miles ? num(f.miles) : null; if (!f.day || (!f.job && m == null)) return; const old = x.id && get(x.id); put("did", x.id || newId(), { leaf: x.leaf, job: f.job || null, day: f.day, miles: m, made: old ? old.made : Date.now() }); close(); toast("Saved"); },
   jar() { const x = S.sheet, name = x.f.name.trim(), goal = num(x.f.goal); if (!name || !(goal > 0)) return toast("Give it an amount bigger than zero."); const old = x.id && get(x.id); put("jar", x.id || newId(), { name, goal, by: x.f.by || null, made: old ? old.made : Date.now() }); close(); toast("Saved"); },
   coin() { const x = S.sheet, a = num(x.f.amount); if (!(a > 0)) return toast("Type an amount bigger than zero."); const id = newId(); put("coin", id, { jar: x.jar, amount: x.f.way === "out" ? -a : a, day: today(), made: Date.now() }); close(); toast(x.f.way === "out" ? "Taken out" : "In the jar", () => remove(id)); },
+  async spotter(form) {
+    const x = S.sheet, code = form.elements.scode.value.trim(); if (!code) return; x.serr = ""; x.sbusy = true; setPrefs({ spotter: code }); delete ui.spot; drawSheet();
+    if (SPOT.busy) await SPOT.busy; await pullSpotter(true); x.sbusy = false;
+    if (SPOT.err) { x.serr = SPOT.err; SPOT.err = ""; setPrefs({ spotter: "" }); delete ui.spot; spotFill(); }
+    else { for (const id of ["leaf.sleep", "leaf.gym"]) if (!get(id) || get(id).away) addLeaf(id); toast("Linked. Your workouts and sleep are in."); }
+    render(); if (S.sheet === x) drawSheet();
+  },
   async tally(form) {
     const x = S.sheet, code = form.elements.tcode.value.trim(); if (!code) return; x.terr = ""; x.tbusy = true; setPrefs({ tally: code }); delete ui.due; drawSheet();
     if (TALLY.busy) await TALLY.busy; await pullTally(true); x.tbusy = false;
@@ -542,13 +553,13 @@ document.addEventListener("keydown", (e) => {
 const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
 async function wake() { // opened again: a new day, sunset, the other device's changes, a new version
   if (S.seen !== today()) { if (S.day === S.seen) S.day = today(); if (S.pick === S.seen) S.pick = today(); S.seen = today(); }
-  await load();
+  await load(); spotFill();
   if (!typing() && !S.sheet) applyTheme();
   render(); syncNow(); PUSH.soon(); tallySoon();
   fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then((r) => r.json()).then((j) => { if (j.version !== __VERSION__ && S.update !== j.version) { S.update = j.version; render(); } }).catch(() => {});
 }
-const tallySoon = () => pullTally().then((moved) => { if (moved) { render(); PUSH.soon(); } });
-onChange((remote) => { if (remote) { applyTheme(); tallySoon(); } else soon(); render(); if (isOpen()) readPages(); PUSH.soon(); });
+const tallySoon = () => { for (const pull of [pullTally, pullSpotter]) pull().then((moved) => { if (moved) { render(); PUSH.soon(); } }); };
+onChange((remote) => { if (remote) { applyTheme(); spotFill(); tallySoon(); } else soon(); render(); if (isOpen()) readPages(); PUSH.soon(); });
 onSync(() => { if (S.sheet && S.sheet.kind === "settings") drawSheet(); if (sync.state === "lost" || (sync.state === "ok" && retryPics())) render(); });
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden) { awaySince = Date.now(); jrSave(); return; }
@@ -559,7 +570,7 @@ addEventListener("pagehide", () => { jrSave(); });
 addEventListener("online", () => syncNow());
 setInterval(() => { if (document.hidden) return; if (S.seen !== today()) wake(); else render(); syncNow(); }, 60000);
 if (history.state) history.replaceState(null, "");
-readLayout(); applyTheme(); pgLoad();
+readLayout(); applyTheme(); pgLoad(); 
 wake().then(jrStay).then(() => go(location.hash.slice(1)));
 watchLayout(render);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);

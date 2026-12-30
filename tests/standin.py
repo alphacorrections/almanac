@@ -13,6 +13,7 @@ PUSH_KEY = "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivO
 class Store:
     def __init__(self):
         self.rows, self.lock, self.last, self.mail, self.down = {}, threading.Lock(), datetime.now(timezone.utc), [], False
+        self.workouts, self.nights = [], []   # the Spotter link
         self.due, self.due_asks, self.watch = [], 0, {}   # the Tally link and the watch
         self.users, self.asked, self.replies, self.pushes, self.subs, self.plans = {}, [], [], [], {}, {}   # pAIge and reminders
 
@@ -59,6 +60,10 @@ def make(store):
             u, q, b = urlparse(self.path), parse_qs(urlparse(self.path).query), self.body()
             if store.down:
                 return self.send(503, {"message": "down"})
+            if u.path == "/spotter/functions/v1/almanac":   # Spotter's side of the link
+                if b.get("code") != "GOOD-SPOT":
+                    return self.send(200, {"ok": False, "gone": True, "error": "That code doesn’t work. Make a new one in Spotter’s Settings."})
+                return self.send(200, {"ok": True, "workouts": store.workouts, "nights": store.nights})
             if u.path == "/functions/v1/almanac":   # Tally's side of the link
                 store.due_asks += 1
                 return self.send(200, {"ok": True, "items": store.due} if b.get("code") == "GOOD-CODE" else {"ok": False, "gone": True, "error": "That code doesn’t work. Make a new one in Tally’s Settings."})
