@@ -13,11 +13,14 @@ import { check, contextOf, readReply } from "./paige.js";
 import { remindOf } from "./nudges.js";
 import { PUSH } from "./push.js";
 import { addBlob, readBlob, tidy } from "./blobs.js";
-import { SIZES, TAPES } from "./views/scrap.js";
+import { SIZES, TAPES, firstEmoji } from "./views/scrap.js";
+import { STICKERS } from "./views/stickers.js";
 import { TALLY, pullTally, tallyTasks } from "./tally.js";
 import { SPOT, logsForPaige, pullSpotter, spotFill, workoutsForPaige } from "./spotter.js";
 import { $, S, bubble, btn, esc } from "./ui.js";
-import { canWait, dayFacts, leaves, tasks } from "./views/parts.js";
+import { canWait, dayFacts, leaves, roughDay, tasks } from "./views/parts.js";
+import { askFor, topFor } from "./prompts.js";
+import { inkArt, touches } from "./views/inks.js";
 import { cheer } from "./lookback.js";
 import { DRAG, watchDrag } from "./drag.js";
 import { todayView } from "./views/today.js";
@@ -70,7 +73,7 @@ function drawSheet(fresh) {
   document.body.dataset.sheet = x.kind;
   morph(el, `<div class="shade" data-act="shade" data-key="shade"></div><section class="sheet" data-key="sheet-${x.kind}" role="dialog" aria-modal="true" aria-label="${NAMES[x.kind]}" tabindex="-1">${SHEETS[x.kind](x)}</section>`);
   document.body.classList.add("held"); grow();
-  if (fresh) { const box = $(".sheet", el), first = x.f && !x.id && $("input", box); box.scrollTop = 0; (first && x.kind !== "gallery" ? first : box).focus({ preventScroll: true }); }
+  if (fresh) { const box = $(".sheet", el), first = x.f && !x.id && $("input", box); box.scrollTop = 0; (first && !["gallery", "sticker", "hard"].includes(x.kind) ? first : box).focus({ preventScroll: true }); }
 }
 function close() { S.sheet = null; drawSheet(); if (opener && opener.isConnected) opener.focus({ preventScroll: true }); opener = null; }
 function toast(text, undo) {
@@ -139,19 +142,20 @@ function jrSave() {
     for (const [id, p] of jr.pages) {
       if (!p.dirty) continue; p.dirty = false; p.fresh = false;
       const key = jr.keys[p.l]; if (!key) continue;
-      const locked = await seal(key, id, { day: p.day, text: p.text, good: p.good, made: p.made, ...(p.art ? { art: p.art } : {}) });
+      const locked = await seal(key, id, { day: p.day, text: p.text, good: p.good, made: p.made, ...(p.top ? { top: p.top } : {}), ...(p.ask ? { ask: p.ask, said: p.said || "" } : {}), ...(p.art ? { art: p.art } : {}) });
       put("page", id, { l: p.l, ...locked }); p.at = items.get(id).at; if (!p.dirty) jrSay("Saved");
       await tidy(id, photosOf(p));
     }
   }).catch(() => jrSay("Couldn’t save. Keep this page open and try again."));
   return jrLine;
 }
-function jrOpen(id) { jrDrop(); jr.open = id; jr.state = ""; A.sel = A.tool = null; render(); topOf(); }
+function jrOpen(id) { jrDrop(); jr.open = id; jr.state = ""; A.sel = A.tool = null; A.past = []; render(); topOf(); }
 function jrDrop() { const p = jr.pages.get(jr.open); if (p && p.fresh && !p.dirty) jr.pages.delete(jr.open); } // opened but never written in
 function jrStart(day) {
   const old = [...jr.pages].find(([, p]) => p.day === day); if (old) return jrOpen(old[0]);
   const id = newId(), l = locks().map((x) => x.id).find((x) => jr.keys[x]); jrDrop();
-  jr.pages.set(id, { day, text: "", good: ["", "", ""], made: Date.now(), l, at: 0, fresh: true }); jr.open = id; jr.state = ""; A.sel = A.tool = null; render(); topOf();
+  const rough = day === today() && roughDay();
+  jr.pages.set(id, { day, text: "", good: ["", "", ""], top: topFor(day, rough), ask: askFor(day, rough), said: "", made: Date.now(), l, at: 0, fresh: true }); jr.open = id; jr.state = ""; A.sel = A.tool = null; A.past = []; render(); topOf();
 }
 /** Goes to one day's page. If the journal is locked, it opens there as soon as it's unlocked. */
 function jrFor(day) { S.tab = "journal"; S.leaf = null; if (isOpen() && !jr.code) return jrStart(day); jr.want = day; render(); topOf(); }
@@ -172,7 +176,7 @@ function photosOf(p) { return new Set((p.art || []).filter((e) => e.k === "photo
 function artEdit(p) { jrEdit(p); render(); }
 function addPiece(more) {
   const p = cur(); if (!p || !p.art) return;
-  const n = p.art.filter((e) => e.k !== "ink").length; if (n >= 40) return toast("This page is full. Take something off to add more.");
+  const n = p.art.filter((e) => e.k !== "ink").length; if (n >= 90) return toast("This page is full. Take something off to add more.");
   const id = newId().slice(0, 8);
   p.art = [...p.art, { id, x: 500, y: 360 + (n % 6) * 80, w: SIZES[more.k][2], r: Math.round(Math.random() * 10 - 5), ...more }];
   A.sel = id; A.tool = null; artEdit(p);
@@ -221,9 +225,17 @@ function place(e) {
   n.style.left = e.x / 10 + "%"; n.style.top = e.y / 13 + "%"; n.style.transform = `translate(-50%,-50%) rotate(${e.r || 0}deg)`;
   if (e.k === "text") n.style.fontSize = e.w / 10 + "cqw"; else n.style.width = e.w / 10 + "%";
 }
+/** What the drawing looked like before the last few lines, so Undo can bring back a line that was rubbed out too. */
+const inkPast = (art) => { A.past = [...A.past.slice(-29), art.filter((e) => e.k === "ink")]; };
+function rub(e, g, p) {
+  const [x, y] = unit(e, g.box), left = p.art.filter((q) => q.k !== "ink" || !touches(q, x, y, 16)); if (left.length === p.art.length) return;
+  for (const q of p.art) if (!left.includes(q)) { const n = document.querySelector(`#spage [data-key="i${q.id}"]`); if (n) n.remove(); }
+  g.gone += p.art.length - left.length; p.art = left;
+}
 document.addEventListener("pointerdown", (e) => {
   const pageEl = e.target.closest ? e.target.closest("#spage") : null, p = cur(); if (!pageEl || !p || !p.art) return;
   const box = pageEl.getBoundingClientRect(), hold = () => { e.preventDefault(); try { pageEl.setPointerCapture(e.pointerId); } catch (x) { /* fine without it */ } };
+  if (A.tool === "erase") { if (!grab) { hold(); grab = { kind: "rub", pid: e.pointerId, box, gone: 0, was: p.art }; rub(e, grab, p); } return; }
   if (A.tool === "draw") { if (!grab) { hold(); grab = { kind: "ink", pid: e.pointerId, box, pts: [unit(e, box)] }; } return; }
   const node = e.target.closest("[data-el]"), sel = picked();
   if (sel) {
@@ -238,18 +250,20 @@ document.addEventListener("pointermove", (e) => {
   if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
   if (g.kind === "ink" && e.pointerId === g.pid) {
     const pt = unit(e, g.box), last = g.pts[g.pts.length - 1];
-    if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) >= 8 && g.pts.length < 250) { g.pts.push([clamp(pt[0], 0, 1000), clamp(pt[1], 0, 1300)]); const live = $("#ink-live"); if (live) live.setAttribute("d", pathOf(g.pts)); }
+    if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) >= 8 && g.pts.length < 400) { g.pts.push([clamp(pt[0], 0, 1000), clamp(pt[1], 0, 1300)]); if (!g.wait) { g.wait = true; requestAnimationFrame(() => { g.wait = false; const live = $("#ink-live"); if (live && grab === g) live.innerHTML = inkArt({ b: A.b, c: A.ink, sw: A.sw, d: pathOf(g.pts) }); }); } }
+  } else if (g.kind === "rub" && e.pointerId === g.pid) { const p = cur(); if (p) rub(e, g, p);
   } else if (g.kind === "move") { const [ux, uy] = unit(e, g.box); g.el.x = clamp(ux + g.dx, 0, 1000); g.el.y = clamp(uy + g.dy, 0, 1300); g.moved = true; place(g.el); }
   else if (g.kind === "pinch" && fingers.size === 2) { const s = span(), [lo, hi] = SIZES[g.el.k]; g.el.w = Math.round(clamp(g.w0 * (s.d / g.d0), lo, hi)); g.el.r = Math.round(turned(g.r0 + s.a - g.a0)); g.moved = true; place(g.el); }
 });
 function letGo(e) {
-  fingers.delete(e.pointerId); const g = grab, p = cur(); if (!g || (g.kind === "ink" && e.pointerId !== g.pid)) return;
+  fingers.delete(e.pointerId); const g = grab, p = cur(); if (!g || ((g.kind === "ink" || g.kind === "rub") && e.pointerId !== g.pid)) return;
   grab = null;
+  if (g.kind === "rub") { if (g.gone && p) { inkPast(g.was); artEdit(p); } return; }
   if (g.kind === "ink") {
-    const live = $("#ink-live"); if (live) live.setAttribute("d", ""); if (!p || !p.art || e.type === "pointercancel") return;
-    if (JSON.stringify(p.art).length > 70000 || p.art.filter((x) => x.k === "ink").length >= 60) return toast("This page is full of doodles. Start a new page for more.");
+    const live = $("#ink-live"); if (live) live.innerHTML = ""; if (!p || !p.art || e.type === "pointercancel") return;
+    if (JSON.stringify(p.art).length > 105000 || p.art.filter((x) => x.k === "ink").length >= 200) return toast("This page is full of doodles. Start a new page for more.");
     const pts = g.pts.length > 1 ? g.pts : [g.pts[0], [g.pts[0][0] + 1, g.pts[0][1] + 1]];   // a tap leaves a dot
-    p.art = [...p.art, { id: newId().slice(0, 8), k: "ink", c: A.ink, sw: A.sw, d: pathOf(pts) }]; return artEdit(p);
+    inkPast(p.art); p.art = [...p.art, { id: newId().slice(0, 8), k: "ink", b: A.b, c: A.ink, sw: A.sw, d: pathOf(pts) }]; return artEdit(p);
   }
   if (g.kind === "tap") { if (e.type === "pointerup" && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 10 && g.id !== A.sel) { A.sel = g.id; render(); } return; }
   if (g.moved && p) artEdit(p);
@@ -433,12 +447,12 @@ const ACT = {
   "scrap-add"() { const p = cur(); if (!p || p.art) return; p.art = []; artEdit(p); const s = $(".scrap"); if (s) s.scrollIntoView({ block: "nearest" }); },
   "scrap-tool"(d) {
     const p = cur(); if (!p || !p.art) return;
-    if (d.v === "sticker") return sheet("sticker");
+    if (d.v === "sticker") return sheet("sticker", { set: 0, f: { emo: "" } });
     if (d.v === "words") return sheet("words", { f: { t: "", f: "brush", c: "butter" } });
     if (d.v === "tape") return addPiece({ k: "tape", c: TAPES[p.art.filter((e) => e.k === "tape").length % TAPES.length], r: -6 });
-    A.tool = d.v === "draw" ? "draw" : null; A.sel = null; render();
+    A.tool = d.v === "draw" || d.v === "erase" ? d.v : null; A.sel = null; render();
   },
-  "scrap-sticker"(d) { close(); addPiece({ k: "sticker", s: d.s }); },
+  "scrap-sticker"(d) { const word = STICKERS[d.s] && STICKERS[d.s].w; close(); addPiece({ k: "sticker", s: d.s, ...(word ? { w: Math.min(480, 90 + word.length * 26) } : {}) }); },
   "el-size"(d) { const e = picked(); if (!e) return; const [lo, hi] = SIZES[e.k]; e.w = Math.round(clamp(e.w * (+d.n > 0 ? 1.18 : 1 / 1.18), lo, hi)); artEdit(cur()); },
   "el-turn"(d) { const e = picked(); if (!e) return; e.r = turned((e.r || 0) + +d.n); artEdit(cur()); },
   "el-front"() { const p = cur(), e = picked(); if (!e) return; p.art = [...p.art.filter((x) => x !== e), e]; artEdit(p); },
@@ -448,8 +462,12 @@ const ACT = {
     const p = cur(), e = picked(); if (!e) return; const i = p.art.indexOf(e); p.art = p.art.filter((x) => x !== e); A.sel = null; artEdit(p);
     toast("Taken off the page", () => { if (cur() !== p) return; p.art = [...p.art.slice(0, i), e, ...p.art.slice(i)]; artEdit(p); });
   },
-  "ink-color"(d) { A.ink = d.v; render(); }, "ink-size"(d) { A.sw = +d.v; render(); },
-  "ink-undo"() { const p = cur(), i = p.art.map((e) => e.k).lastIndexOf("ink"); if (i < 0) return; p.art = p.art.filter((_, k) => k !== i); artEdit(p); },
+  "ink-color"(d) { A.ink = d.v; A.tool = "draw"; render(); }, "ink-size"(d) { A.sw = +d.v; A.tool = "draw"; render(); }, "ink-brush"(d) { A.b = d.v; A.tool = "draw"; render(); },
+  "el-copy"() { const e = picked(); if (!e) return; const { id, ...one } = e; addPiece({ ...one, x: clamp(e.x + 60, 0, 1000), y: clamp(e.y + 60, 0, 1300) }); }, "stick-set"(d) { S.sheet.set = +d.v; drawSheet(); const el = $(".sheet"); if (el) el.scrollTop = 0; },
+  "ink-undo"() {
+    const p = cur(); if (!p || !p.art) return; const was = A.past.pop(), rest = p.art.filter((e) => e.k !== "ink"); let inks = p.art.filter((e) => e.k === "ink");
+    inks = was || inks.slice(0, -1); p.art = [...rest, ...inks]; artEdit(p);
+  },
   "jr-today"() { jrStart(today()); }, "jr-yesterday"() { jrStart(addDays(today(), -1)); },
   "jr-open"(d) { jrOpen(d.id); }, "jr-close"() { jrSave(); jrDrop(); jr.open = null; render(); topOf(); }, "jr-lock"() { if (S.sheet) close(); jrLock(); },
   "jr-facts"() { const p = jr.pages.get(jr.open), t = p.text.trimEnd(); p.text = `${t ? t + "\n\n" : ""}${dayFacts(p.day).join("\n")}\n`; const el = $("textarea.write"); if (el) el.value = p.text; jrEdit(p); grow(); if (el) el.focus(); },
@@ -458,6 +476,7 @@ const ACT = {
     if (items.get(id)) { remove(id); toast("Page deleted", () => { jr.pages.set(id, kept); restore(id); tidy(id, photosOf(kept)).catch(() => {}); render(); }); } else render();
   },
   async "code-copy"() { try { await navigator.clipboard.writeText(jr.code); toast("Copied"); } catch (e) { toast("Couldn’t copy. Write it down instead."); } },
+  "jr-ask"() { const p = cur(); if (!p) return; p.turns = (p.turns || 0) + 1; p.ask = askFor(p.day, p.day === today() && roughDay(), p.turns); if (p.fresh) render(); else { jrEdit(p); render(); } },
   "code-done"() { const l = jr.codeFor; jr.code = ""; if (l) patch(l, { saved: true }); jrWant(); },
   repass() { S.sheet.pass = !S.sheet.pass; S.sheet.perr = ""; drawSheet(); },
 
@@ -494,6 +513,7 @@ const FORM = {
     put("task", id, { ...f, made: f.made || Date.now() }); if (x.idea) remove(x.idea); close(); toast(x.id ? "Saved" : `Added for ${midSentence(f.date)}`);
   },
   ask(form) { pgSend(form.elements.q.value); },
+  emoji() { const x = S.sheet, e = firstEmoji(x.f.emo || ""); if (!e) return toast("Type an emoji first"); close(); addPiece({ k: "sticker", s: "e:" + e }); },
   line() { const x = S.sheet, t = x.f.line.trim(); if (!t) return; put("line", newId(), { text: t.slice(0, 300), made: Date.now() }); x.f.line = ""; x.n = 0; drawSheet(); const el = $("#f-line"); if (el) el.value = ""; toast("Kept for when you need it"); },
   words() {
     const x = S.sheet, t = x.f.t.trim().slice(0, 60), p = cur(); if (!t) return; if (!p || !p.art) return close();
@@ -565,7 +585,7 @@ document.addEventListener("input", (e) => {
   const t = e.target, d = t.dataset;
   if (d.draft) { S.drafts[d.draft] = t.value; return; }
   if (d.note) { grow(); clearTimeout(noteTimers[d.note + d.day]); noteTimers[d.note + d.day] = setTimeout(() => setLog(d.note, d.day, t.value.trim() ? t.value : null), 500); return; }
-  if (d.jr) { const p = jr.pages.get(jr.open); if (!p) return; if (d.jr === "text") p.text = t.value; else { p.good = [...(p.good || ["", "", ""])]; p.good[+d.i] = t.value; } if (d.jr === "text") grow(); jrEdit(p); return; }
+  if (d.jr) { const p = jr.pages.get(jr.open); if (!p) return; if (d.jr === "text") p.text = t.value; else if (d.jr === "said") { p.said = t.value; if (!p.ask) p.ask = askFor(p.day); grow(); return jrEdit(p); } else { p.good = [...(p.good || ["", "", ""])]; p.good[+d.i] = t.value; } if (d.jr === "text") grow(); jrEdit(p); return; }
   if (d.step && S.sheet) { const s = (S.sheet.f.steps || []).find((q) => q.i === d.step); if (s) s.t = t.value; return; }
   if (d.wait && S.sheet) { S.sheet.keep = { ...(S.sheet.keep || {}), [d.wait]: !t.checked }; return; }
   const x = S.sheet; if (x && t.name === "email") x.email = t.value;

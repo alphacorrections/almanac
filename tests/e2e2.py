@@ -268,7 +268,7 @@ def scrap(b, store):
     audit(p, "closed Duo, empty scrapbook page")
 
     p.click("[data-act=scrap-tool][data-v=sticker]")
-    ok(len(p.query_selector_all(".stickers button")) == 24, "the sticker sheet has 24 stickers")
+    ok(len(p.query_selector_all(".stickers button")) == 12 and p.locator("[data-act=stick-set]").count() == 12, "the sticker sheets open on the favorites")
     audit(p, "closed Duo, sticker sheet")
     snap(p, "80-stickers")
     p.click(".stickers [data-s=heart]")
@@ -278,6 +278,7 @@ def scrap(b, store):
     p.click('[data-act=el-turn][data-n="15"]')
     b2 = piece(p, ".el.k-sticker")
     ok(b2["width"] > a["width"] * 1.15 and abs(b2["turn"] - a["turn"] - 15) < 0.01, "Bigger and Turn right change it", f"{a} -> {b2}")
+    p.eval_on_selector(".el.k-sticker", "(e) => e.scrollIntoView({ block: 'center' })")
     cx, cy, _, _ = p.eval_on_selector(".el.k-sticker", BOX)
     p.mouse.move(cx, cy)
     p.mouse.down()
@@ -326,7 +327,7 @@ def scrap(b, store):
 
     p.click("[data-act=scrap-tool][data-v=draw]")
     p.click("[data-act=ink-color][data-v=pink]")
-    p.click('[data-act=ink-size][data-v="16"]')
+    p.click('[data-act=ink-size][data-v="18"]')
     p.eval_on_selector("#spage", "(e) => e.scrollIntoView({ block: 'center' })")
     sx, sy, sw, sh = p.eval_on_selector("#spage", BOX)
     for dy in (0, 40):
@@ -335,9 +336,9 @@ def scrap(b, store):
         p.mouse.move(sx, sy + 40 + dy, steps=8)
         p.mouse.move(sx + 120, sy + 80 + dy, steps=8)
         p.mouse.up()
-    ok(len(p.query_selector_all(".inks path[data-key]")) == 2 and p.get_attribute(".inks path[data-key]", "stroke-width") == "16", "drawing leaves strokes on the page")
+    ok(len(p.query_selector_all("#spage .inks g[data-key]")) == 2 and p.get_attribute("#spage .inks g[data-key] path", "stroke-width") == "18", "drawing leaves strokes on the page")
     p.click("[data-act=ink-undo]")
-    ok(len(p.query_selector_all(".inks path[data-key]")) == 1, "Undo takes the last stroke off")
+    ok(len(p.query_selector_all("#spage .inks g[data-key]")) == 1, "Undo takes the last stroke off")
     audit(p, "closed Duo, drawing")
     p.click('[data-act=scrap-tool][data-v=""]')
 
@@ -365,7 +366,7 @@ def scrap(b, store):
     unlock(q)
     q.click(".diary [data-act=jr-open]")
     q.wait_for_function("() => { const i = document.querySelector('.k-photo img'); return i && i.complete && i.naturalWidth === 1280; }", timeout=15000)
-    there = q.evaluate("() => ['.k-sticker[aria-label=\"Heart sticker\"]', '.k-tape', '.k-text', '.inks path[data-key]', '.k-photo img'].map((s) => !!document.querySelector(s))")
+    there = q.evaluate("() => ['.k-sticker[aria-label=\"Heart sticker\"]', '.k-tape', '.k-text', '.inks g[data-key] path', '.k-photo img'].map((s) => !!document.querySelector(s))")
     ok(all(there) and text(q, ".el.k-text") == "best day ever", "the other device shows the same page, photo and all", str(there))
     same = q.eval_on_selector(".el.k-sticker", PIECE)
     ok(abs(same["width"] - e["width"]) < 0.01 and abs(same["left"] - e["left"]) < 0.01, "everything sits where it was put")
@@ -806,6 +807,98 @@ def more(b, store):
     q.context.close()
 
 
+def studio(b, store):
+    """The brushes, the eraser, the sticker sheets, and the question that changes."""
+    p = start(b, email="studio@example.com")
+    make_journal(p)
+    p.click("[data-act=jr-today]")
+    p.wait_for_selector(".leafpage")
+    q1, top = text(p, ".asked p"), text(p, ".good legend")
+    ok(len(q1) > 10 and top.startswith("Three "), "a new page asks something of its own", f"{top} / {q1}")
+    p.click("[data-act=jr-ask]")
+    q2 = text(p, ".asked p")
+    ok(q2 != q1, "and will ask something else if you'd rather", q2)
+    p.fill("[data-jr=said]", "Lemon cake, warm.")
+    p.wait_for_function("document.querySelector('#jr-state').textContent === 'Saved'")
+    audit(p, "a page with its question")
+    snap(p, "82-question")
+    raw = json.dumps([r["data"] for r in store.rows.get(uid_of("studio@example.com"), {}).values()]) if e2e.sync_now(p) else "no sync"
+    ok("Lemon" not in raw and q2[:14] not in raw and raw != "no sync", "the question and the answer are locked with the page")
+    tab(p, "journal")
+    p.click("[data-act=scrap-add]")
+    p.click("[data-act=scrap-tool][data-v=draw]")
+    names = p.eval_on_selector_all("[data-act=ink-brush]", "(a) => a.map((e) => e.dataset.v)")
+    ok(len(names) == 18 and p.locator("[data-act=ink-color]").count() == 18 and p.locator("[data-act=ink-size]").count() == 4, "18 brushes, 18 colors, 4 sizes", f"{len(names)}")
+    audit(p, "the pens")
+    p.locator("#spage").scroll_into_view_if_needed()
+    p.evaluate("document.querySelector('#spage').scrollIntoView({ block: 'start' }); scrollBy(0, 250)")
+    colors = ["ink", "berry", "sky", "butter", "ocean", "tomato", "pink", "ink", "grape", "coral", "forest", "sunny", "red", "lilac", "mint", "cocoa", "teal", "sky"]
+    box = p.locator("#spage").bounding_box()
+    p.evaluate("scrollBy(0, %d)" % (box["y"] - 20))
+    for i, (n, c) in enumerate(zip(names, colors)):
+        p.evaluate("([n, c]) => { document.querySelector(`[data-act=ink-brush][data-v=${n}]`).click(); document.querySelector(`[data-act=ink-color][data-v=${c}]`).click(); document.querySelector('[data-act=ink-size][data-v=\"9\"]').click(); }", [n, c])
+        box = p.locator("#spage").bounding_box()
+        x, y, w = box["x"] + 14 + (i % 2) * box["width"] / 2, box["y"] + 24 + (i // 2) * 56, box["width"] / 2 - 34
+        p.mouse.move(x, y)
+        p.mouse.down()
+        for k in range(1, 25):
+            p.mouse.move(x + w * k / 24, y + 13 * __import__("math").sin(k / 3.2))
+        p.mouse.up()
+    lines = p.locator("#spage .inks g[data-key]")
+    ok(lines.count() == 18, "every brush leaves a line", str(lines.count()))
+    shapes = p.eval_on_selector_all("#spage .inks g[data-key]", "(a) => a.map((g) => g.childElementCount && g.getBBox().width > 20)")
+    ok(all(shapes), "and each one can be seen", str(shapes))
+    snap(p, "83-brushes")
+    p.evaluate("document.querySelector('[data-act=scrap-tool][data-v=erase]').click()")
+    box = p.locator("#spage").bounding_box()
+    p.mouse.move(box["x"] + 60, box["y"] + 2)
+    p.mouse.down()
+    p.mouse.move(box["x"] + 60, box["y"] + 60, steps=12)
+    p.mouse.up()
+    ok(lines.count() < 18, "the eraser takes lines away", str(lines.count()))
+    p.evaluate("document.querySelector('[data-act=ink-undo]').click()")
+    ok(lines.count() == 18, "and Undo brings them back", str(lines.count()))
+    p.evaluate("document.querySelector('[data-act=scrap-tool][data-v=\"\"]').click()")
+    p.evaluate("scrollTo(0, 0)")
+
+    def sheet_to(n):
+        p.evaluate("document.querySelector('[data-act=scrap-tool][data-v=sticker]').click()")
+        p.wait_for_selector(".stickers")
+        p.evaluate("(n) => document.querySelector(`[data-act=stick-set][data-v='${n}']`).click()", n)
+    sheet_to(3)
+    ok(p.locator(".stickers button").count() >= 20, "a sheet of animals", str(p.locator(".stickers button").count()))
+    audit(p, "sticker sheet, animals")
+    snap(p, "84-animals")
+    p.click(".stickers [data-s=fox]")
+    p.evaluate("document.querySelector('[data-act=el-color][data-v=sky]').click()")
+    ok("#A8D8F9" in p.inner_html(".el.k-sticker.sel"), "a sticker can change color")
+    p.evaluate("document.querySelector('[data-act=el-copy]').click()")
+    ok(p.locator(".el.k-sticker").count() == 2 and p.locator(".el.k-sticker").last.inner_html().count("#A8D8F9") > 0, "and be copied, color and all")
+    sheet_to(11)
+    audit(p, "sticker sheet, words")
+    snap(p, "85-words")
+    p.click(".stickers [data-s=wproud]")
+    ok(p.query_selector('.el[aria-label="so proud sticker"] svg.word') is not None, "words are stickers too")
+    sheet_to(0)
+    p.fill("#f-emo", "hi 🦄 there")
+    p.press("#f-emo", "Enter")
+    ok("🦄" in p.inner_text(".el.k-sticker.sel") or "🦄" in p.inner_html(".el.k-sticker.sel"), "any emoji works as a sticker")
+    p.wait_for_function("document.querySelector('#jr-state').textContent === 'Saved'")
+    p.evaluate("document.querySelector('#spage').scrollIntoView({ block: 'start' })")
+    p.wait_for_timeout(300)
+    snap(p, "86-studio-page")
+    ok(e2e.sync_now(p) and not p.errors, "it all saves", "; ".join(p.errors))
+    q = start(b, "open", email="studio@example.com")
+    unlock(q)
+    q.click(".diary [data-act=jr-open]")
+    q.wait_for_selector(".spage .k-sticker")
+    ok(q.locator("#spage .inks g[data-key]").count() == 18 and text(q, ".asked p") == q2, "the other device shows the same page", str(q.locator("#spage .inks g[data-key]").count()))
+    audit(q, "open Duo, studio page")
+    snap(q, "87-open-studio", "open")
+    q.context.close()
+    p.context.close()
+
+
 def night(b, store):
     """After sunset the app turns navy. The new screens have to stay readable there too."""
     p = start(b, email="scrap@example.com", at=NIGHT)
@@ -859,7 +952,7 @@ def wait_plan(p, store, uid, good, ms=12000):
 
 def main(b, store):
     which = [a for a in sys.argv[1:] if a != "shots"]
-    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links), ("spotter", spotter), ("flow", flow), ("more", more)):
+    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links), ("spotter", spotter), ("flow", flow), ("more", more), ("studio", studio)):
         if not which or name in which:
             fn(b, store)
     print(f"\npassed {e2e.passed}, failed {len(e2e.failed)}")

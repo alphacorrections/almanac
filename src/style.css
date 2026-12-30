@@ -4,6 +4,7 @@
 /* Markers are the same in every theme. The paper and the ink change. */
 :root {
   --pink: #FFA9CB; --coral: #FFB59C; --butter: #FFDF80; --mint: #A9E5C6; --sky: #A8D8F9; --lilac: #CBBAFA; --sand: #E6D8C5; --teal: #A5E0DF; --red: #FF9C95;
+  --white: #FFFFFF; --berry: #D6457F; --tomato: #E4574C; --sunny: #F2A93B; --forest: #3E9B74; --ocean: #3C7DD9; --grape: #7D56CC; --cocoa: #8D5F40;
   --markink: #2E2147; --mink: #2E2147; --sheet: #FFFFFF; --flap: var(--butter); --blush: var(--pink);
   --top: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
   --hand: "Shantell Sans", "Comic Sans MS", ui-rounded, system-ui, sans-serif; --brush: "Caveat Brush", "Shantell Sans", cursive;
@@ -359,7 +360,7 @@ body[data-sheet=paige] #toast { bottom: calc(var(--safe-b) + 156px); }   /* clea
 .spage.draw, .spage.picking { touch-action: none; }
 .spage.draw { cursor: crosshair; }
 .inks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.inks path { fill: none; stroke: var(--c, var(--ink)); stroke-linecap: round; stroke-linejoin: round; }
+.inks path[stroke] { stroke-linecap: round; stroke-linejoin: round; } .inks path[stroke]:not(.nib) { fill: none; } .inks path[stroke-linecap=butt] { stroke-linecap: butt; } .inks .stamp { stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
 .el { position: absolute; display: block; cursor: pointer; }
 .el.sel { outline: .5cqw dashed var(--ink); outline-offset: 1.2cqw; cursor: grab; }
 .spage.draw .el { pointer-events: none; }
@@ -374,7 +375,8 @@ body[data-sheet=paige] #toast { bottom: calc(var(--safe-b) + 156px); }   /* clea
 .k-text span[style] { background: var(--c); color: var(--markink); border-radius: .2em .4em .25em .35em / .35em .2em .4em .25em; }
 .hint { position: absolute; inset: 0; display: grid; place-items: center; padding: 14%; text-align: center; color: var(--sub); pointer-events: none; }
 .filechip { cursor: pointer; } .filechip:focus-within { box-shadow: 0 0 0 3px var(--hl); }
-.selbar { align-items: center; }
+.selbar { position: sticky; bottom: calc(var(--safe-b) + 96px); z-index: 4; padding: 8px 10px; border: 2px solid var(--ink); border-radius: var(--wob); background: var(--paper); } .selbar .chips { justify-content: center; } .selbar .swipe { margin: 4px 0 0; padding: 4px 2px; }
+[data-lay=wide] .selbar { bottom: 14px; }
 .stickers { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 8px; }
 .stickers button { aspect-ratio: 1; padding: 9px; border: 2px dashed var(--dot); border-radius: var(--wob); }
 .stickers svg { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -460,3 +462,13 @@ body[data-sheet=paige] #toast { bottom: calc(var(--safe-b) + 156px); }   /* clea
 .picks .auto { font-weight: 700; font-size: 14px; } .picks .ink-dot { width: 44px; height: 44px; min-height: 44px; justify-self: center; border-color: var(--ink); border-radius: 50%; } .picks .ink-dot[aria-pressed=true] { background: var(--c); }
 .fromme { margin: 8px 0 0; } .fromme blockquote { margin: 0; font: 400 27px/1.2 var(--brush); white-space: pre-wrap; } .btns.end { justify-content: flex-end; }
 .waits li { border-bottom: 2px dotted var(--dot); } .waits li:last-child { border-bottom: 0; } details summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+
+/* ---------- the pens, the sticker sheets, and the day's question ---------- */
+.swipe { display: flex; gap: 8px; overflow-x: auto; margin: 0 -10px; padding: 4px 10px 8px; scrollbar-width: none; -webkit-overflow-scrolling: touch; } .swipe::-webkit-scrollbar { display: none; } .swipe > * { flex: none; }
+.pens { display: flex; flex-direction: column; gap: 6px; } .nibs { width: 74px; padding: 4px 3px 5px; border: 2px solid transparent; border-radius: 14px; text-align: center; font-size: 12px; line-height: 1.15; color: var(--sub); } .nibs[aria-pressed=true] { border-color: var(--ink); background: var(--soft); color: var(--ink); font-weight: 700; }
+.inks.one { position: static; display: block; height: 42px; }
+.wide-dot { width: 46px; height: 46px; border: 2px solid transparent; border-radius: 14px; display: grid; place-items: center; } .wide-dot i { border-radius: 50%; background: var(--ink); } .wide-dot[aria-pressed=true] { border-color: var(--ink); background: var(--soft); }
+.stkart { overflow: visible; } .stkart .k { fill: #2E2147; } .stkart.word text { font-family: "Caveat Brush", cursive; fill: #2E2147; stroke: none; }
+.stickers.words2 { grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); } .stickers .word { aspect-ratio: auto; min-height: 64px; display: grid; place-items: center; } .stickers .word svg { height: 38px; }
+.quick.emo { margin-bottom: 4px; } .quick.emo input::placeholder { font-size: 15px; }
+.asked { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 2px dashed var(--ink); border-radius: var(--wob); background: color-mix(in srgb, var(--accent) 16%, var(--paper)); } .asked p { font: 400 23px/1.2 var(--brush); } .asked .round { background: var(--paper); }

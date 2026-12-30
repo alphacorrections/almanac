@@ -41,7 +41,7 @@ function block(t, day, { at = null, end = null, on = false, clash = "", label = 
 /** The day's last stop: its journal page. While the journal is locked it can't tell whether there is one, so it just invites. */
 function journalStop(day, joined) {
   if (day > today()) return "";
-  const p = [...S.jr.pages.values()].find((x) => x.day === day && ((x.text || "").trim() || (x.good || []).some(Boolean) || (x.art && x.art.length))), name = day === today() ? "today" : fmtDay(day, { weekday: "long" });
+  const p = [...S.jr.pages.values()].find((x) => x.day === day && ((x.text || "").trim() || (x.good || []).some(Boolean) || (x.said || "").trim() || (x.art && x.art.length))), name = day === today() ? "today" : fmtDay(day, { weekday: "long" });
   return `${joined ? '<div class="rest" data-key="rj" style="--h:18px"></div>' : ""}<div class="stop${p ? " written" : ""}" data-key="jr"><span class="at"></span><button type="button" class="open" data-act="jr-day" data-day="${day}"><span class="shape" aria-hidden="true">${ic("book", 22)}</span><span class="txt"><b>${p ? `Your page for ${name}` : `How was ${name}?`}</b><small>${p ? "Read it or add to it" : "Write it in your journal"}</small></span></button></div>`;
 }
 /** A day from top to bottom: the things with no time, then everything else in order with the free time between. */

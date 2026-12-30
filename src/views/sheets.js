@@ -13,7 +13,8 @@ import { S, bubble, btn, chip, esc, field, money, rich, round, seg } from "../ui
 import { describe } from "../paige.js";
 import { LEADS, remindOf } from "../nudges.js";
 import { PUSH } from "../push.js";
-import { STICKERS, TAPES, stickerArt } from "./scrap.js";
+import { TAPES, stickerArt, stickerName } from "./scrap.js";
+import { SHEETS_OF, STICKERS } from "./stickers.js";
 import { TALLY, linked } from "../tally.js";
 import { SPOT, hm, liftLine, nightOn, spotOn, workoutLine, workoutsOn } from "../spotter.js";
 import { canWait, dayOf, lines, tasks } from "./parts.js";
@@ -158,8 +159,11 @@ export const SHEETS = {
     return `${bar("Sleep from your watch", true)}${err}${last}${x.key ? `${box("Address", url)}${box("Your key, shown only once", x.key)}${steps}` : ""}
       <div class="btns">${btn("watch-look", "Check again", "line")}${x.key ? "" : btn("watch-new", "New key and steps", "line")}${btn("watch-off", "Disconnect", "quiet")}</div>${x.key ? "" : '<p class="sub">A new key stops the old one, so you’d paste it into the Shortcut again.</p>'}<p class="sub">A night you type in yourself is never changed.</p>`;
   },
-  sticker() {
-    return `${bar("Stickers")}<div class="stickers">${Object.entries(STICKERS).map(([k, [name]]) => `<button type="button" data-act="scrap-sticker" data-s="${k}" aria-label="${name}">${stickerArt(k)}</button>`).join("")}</div>`;
+  sticker(x) {
+    const n = x.set || 0, one = (k) => `<button type="button" class="${STICKERS[k].w ? "word" : ""}" data-act="scrap-sticker" data-s="${k}" aria-label="${esc(stickerName(k))}">${stickerArt(k)}</button>`;
+    return `${bar("Stickers")}<form data-form="emoji" class="quick emo"><label class="sr" for="f-emo">Any emoji</label><input id="f-emo" name="emo" value="${esc(x.f.emo)}" placeholder="Or type any emoji" autocomplete="off"><button aria-label="Add it">${ic("plus", 22)}</button></form>
+      <div class="swipe" role="group" aria-label="Kinds of stickers">${SHEETS_OF.map(([name], i) => chip("stick-set", name, n === i, { v: i }, "plain")).join("")}</div>
+      <div class="stickers${SHEETS_OF[n][0] === "Words" ? " words2" : ""}">${Object.keys(SHEETS_OF[n][1]).map(one).join("")}</div><p class="sub">Once it’s on the page, tap it to change its color or size, or make another.</p>`;
   },
   words(x) {
     return `<form data-form="words" class="stack">${bar(x.id ? "Change the words" : "Add some words")}${f("f-t", "Words", x, "t", 'maxlength="60" required placeholder="best day"')}

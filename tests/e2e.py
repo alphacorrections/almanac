@@ -71,12 +71,13 @@ AUDIT = """() => {
   if (E.scrollWidth > w + 1) out.push('scrolls sideways: ' + E.scrollWidth + ' > ' + w);
   for (const el of document.querySelectorAll('button, input, select, textarea, a[href], label.filechip')) {
     if (el.matches('.filechip input')) continue;   // the label around it is what gets tapped
-    const r = el.getBoundingClientRect(), st = getComputedStyle(el);
+    const r = el.getBoundingClientRect(), st = getComputedStyle(el), row = el.closest('.swipe');
+    if (row) { const q = row.getBoundingClientRect(); if (r.right > q.right + 1 || r.left < q.left - 1) continue; }   // swiped out of sight
     if (!r.width || !r.height || st.visibility === 'hidden') continue;
     const fixed = !!el.closest('.nav, .sheet, #toast'), top = fixed ? r.top : r.top + scrollY, box = el.closest('.sheet');
     if (box && (r.bottom < box.getBoundingClientRect().top + 2 || r.top > innerHeight - 2)) continue;   // scrolled out of the sheet
     const name = (el.getAttribute('aria-label') || el.innerText || el.id || el.className).trim().replace(/\\s+/g, ' ').slice(0, 28);
-    if (r.right > w + 1 || r.left < -1) out.push('off the side: ' + name);
+    if ((r.right > w + 1 || r.left < -1) && !el.closest('.swipe')) out.push('off the side: ' + name);
     if (fold && !fixed && r.right > w - 84 + 2 && top < 245) out.push('in the clock pill corner: ' + name + ' at ' + Math.round(r.right) + ',' + Math.round(top));
     if (fold && box && Math.max(r.top, box.getBoundingClientRect().top) < 245 && r.right > w - 84) out.push('sheet control beside the pill: ' + name);
     if (band && top < band - 1) out.push('in the top band, where taps do nothing: ' + name + ' at y ' + Math.round(top));
