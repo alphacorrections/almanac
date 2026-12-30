@@ -8,9 +8,11 @@ import { S, and, esc, money, round } from "../ui.js";
 import { tallyTasks } from "../tally.js";
 import { flowOf, iconOf, tall } from "../flow.js";
 import { isSong, songOf } from "../song.js";
+import { sharedTasks } from "../share.js";
+import { withLine } from "./invites.js";
 import { hm, nightOn, workoutLine, workoutsOn } from "../spotter.js";
 
-export const tasks = () => [...all("task"), ...tallyTasks()];
+export const tasks = () => [...all("task"), ...tallyTasks(), ...sharedTasks()];
 export const leaves = (what) => all("leaf").filter((l) => !l.away && (!what || l.what === what)).sort((a, b) => (a.order || 0) - (b.order || 0) || (a.made || 0) - (b.made || 0));
 export const doneOn = (day) => dayTasks(tasks(), day).filter((t) => isDone(t, day));
 
@@ -30,9 +32,9 @@ const clock = (m) => fmtTime(m).replace(/ [AP]M$/, "");
 function block(t, day, { at = null, end = null, on = false, clash = "", label = "", of = "" } = {}) {
   const done = isDone(t, day), c = catOf(t), key = t.id + day, h = at == null ? 48 : tall(t), n = nowMin(), verb = t.cat === "bill" ? "paid" : "done", cue = of || (t.time == null && t.after) || "";
   const steps = stepsOf(t, day), got = steps.filter((x) => x.done).length, open = steps.length && (S.steps[key] ?? on);
-  const meta = [on ? `${fmtDur(end - n)} left` : t.dur ? fmtDur(t.dur) : "", cue ? `After ${esc(cue)}` : "", t.tally ? "From Tally" : t.cat && t.cat !== "todo" ? c.name : "", t.amount ? money(t.amount) : "", t.repeat ? REPEATS[t.repeat] : "", clash ? `Overlaps ${esc(clash)}` : ""].filter(Boolean).join(", ");
+  const meta = [on ? `${fmtDur(end - n)} left` : t.dur ? fmtDur(t.dur) : "", cue ? `After ${esc(cue)}` : "", t.tally ? "From Tally" : withLine(t) || (t.cat && t.cat !== "todo" ? c.name : ""), t.amount ? money(t.amount) : "", t.repeat ? REPEATS[t.repeat] : "", clash ? `Overlaps ${esc(clash)}` : ""].filter(Boolean).join(", ");
   const when = at == null ? label : `<b>${clock(at)} <i>${span(at)}</i></b>${t.dur && h > 56 ? `<small>${clock(end % 1440)}</small>` : ""}`;
-  const drag = done || t.tally ? "" : t.cat === "bill" ? ' data-drag="day"' : ' data-drag="all"';
+  const drag = done || t.tally || t.host ? "" : t.cat === "bill" ? ' data-drag="day"' : ' data-drag="all"';
   return `<div class="todo blk${done ? " done" : ""}${on ? " now" : ""}${of ? " then" : ""}" data-key="t${esc(key)}" data-id="${esc(t.id)}"${drag}${at == null ? "" : ` data-at="${at}" data-end="${end}"`} style="--h:${h}px;--c:var(--${colorOf(t)})${on ? `;--p:${Math.round((n - at) / (end - at) * 100)}%` : ""}">
     <span class="at${t.dur && h > 56 ? " ends" : ""}">${when}</span>
     <button type="button" class="open" data-act="edit" data-id="${esc(t.id)}" data-day="${day}"><span class="shape" aria-hidden="true">${ic(iconOf(t), 22)}</span><span class="txt"><b>${esc(t.title)}</b>${meta ? `<small>${meta}</small>` : ""}</span>${on ? '<em class="nowtag">now</em>' : ""}</button>

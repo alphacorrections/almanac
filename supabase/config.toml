@@ -13,3 +13,6 @@ verify_jwt = false
 
 [functions.spotify]
 verify_jwt = false
+
+[functions.share]
+verify_jwt = false

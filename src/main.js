@@ -22,6 +22,7 @@ import { canWait, dayFacts, leaves, roughDay, tasks } from "./views/parts.js";
 import { askFor, topFor } from "./prompts.js";
 import { inkArt, touches } from "./views/inks.js";
 import { ANY, songOf, songText, songsIn, withoutLinks } from "./song.js";
+import { SHARE, answer, findPerson, hostOf, inviteOf, asked as invitesWaiting, sharedTasks, syncShares } from "./share.js";
 import { cheer } from "./lookback.js";
 import { DRAG, watchDrag } from "./drag.js";
 import { todayView } from "./views/today.js";
@@ -44,7 +45,7 @@ function render() {
   const body = v.full ? `${head}<div class="full">${v.full}</div>`
     : lay === "one" ? `${head}<div class="pane">${v.left}</div>${v.right ? `<div class="pane">${v.right}</div>` : ""}`
     : `<div class="spread"><div class="pane">${head}${v.left}</div><div class="pane">${v.right}</div></div>`;
-  const tab = ([id, icon, name]) => `<button type="button" class="tab t-${id}" data-act="tab" data-tab="${id}"${S.tab === id ? ' aria-current="page"' : ""}><span>${ic(icon, 21)}</span>${name}</button>`;
+  const tab = ([id, icon, name]) => `<button type="button" class="tab t-${id}" data-act="tab" data-tab="${id}"${S.tab === id ? ' aria-current="page"' : ""}><span>${ic(icon, 21)}${id === "today" && S.tab !== id && invitesWaiting().length ? '<i class="spotdot"></i>' : ""}</span>${name}</button>`;
   morph($("#app"), `<main class="page ${v.cls || ""}" data-key="${S.tab}${S.leaf && S.tab === "pages" ? S.leaf : ""}${S.tab === "journal" ? S.jr.open || "" : ""}">${body}</main>
     <nav class="nav" data-key="nav" aria-label="Sections">${TABS.slice(0, 2).map(tab).join("")}<button type="button" class="add" data-act="new" aria-label="Add something">${ic("plus", 26, 3)}</button>${TABS.slice(2).map(tab).join("")}</nav>`);
   S.popped = ""; grow(); clearPill(); loadPics(); loadCovers();
@@ -64,7 +65,7 @@ function grow() { for (const t of document.querySelectorAll("textarea.write, tex
 
 /* ---------- sheets ---------- */
 let opener = null;
-const NAMES = { art: "Drawings", deco: "Decorate", workout: "Workout", ring: "Last night", owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", words: "Words", hard: "For a hard day", mix: "Make a playlist", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
+const NAMES = { guest: "Event", art: "Drawings", deco: "Decorate", workout: "Workout", ring: "Last night", owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", words: "Words", hard: "For a hard day", mix: "Make a playlist", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
 function sheet(kind, x = {}) {
   if (!S.sheet) opener = document.activeElement;
   S.sheet = { kind, ...x, was: x.f && JSON.stringify(x.f) }; drawSheet(true);
@@ -351,6 +352,9 @@ function go(where) {
   if (where.startsWith("spotify=")) { history.replaceState(null, "", location.pathname); const how = where.slice(8); return toast(how === "ok" ? "Spotify is connected" : how === "guest" ? "Spotify hasn’t let this account in yet. It has to be added to Almanac’s list first." : "Spotify wasn’t connected. You can try again."); }
   if (where !== "today") return; if (S.sheet) close(); S.tab = "today"; S.day = today(); S.leaf = null; render(); topOf(); }
 
+/** Remembers someone I share things with, so next time they're one tap. */
+function knows(e, n) { const was = prefs().people || [], old = was.find((p) => p.e === e); if (old && (old.n || !n)) return; setPrefs({ people: [...was.filter((p) => p.e !== e), { e, n: n || "" }].slice(-30) }); }
+
 /* ---------- what each button does ---------- */
 const ACT = {
   tab(d) { if (d.tab !== "journal") jr.want = "";
@@ -374,6 +378,11 @@ const ACT = {
       const t = tallyTasks().find((x) => x.id === d.id), id = "paid." + d.id.slice(6); if (!t) return;
       if (t.paid) return toast("Tally already has this as paid.");
       if (get(id)) remove(id); else { S.popped = t.id + d.day; put("paid", id, { made: Date.now() }); toast(cheer(tasks(), t, d.day, today())); } return;
+    }
+    if (d.id.startsWith("with.")) {   // someone else's event: my tick is only mine
+      const t = sharedTasks().find((x) => x.id === d.id); if (!t) return; const was = isDone(t, d.day), mine = get(d.id) || { made: Date.now() }; if (!was) S.popped = t.id + d.day;
+      put("with", d.id, t.repeat ? { ...mine, doneOn: { ...(mine.doneOn || {}), [d.day]: !was } } : { ...mine, done: !was });
+      if (!was) toast(cheer(tasks(), sharedTasks().find((x) => x.id === d.id), d.day, today())); return;
     }
     const t = get(d.id); if (!t) return; const was = isDone(t, d.day); if (!was) S.popped = t.id + d.day;
     if (t.repeat) { const on = { ...(t.doneOn || {}) }; if (was) delete on[d.day]; else on[d.day] = true; patch(t.id, { doneOn: on }); } else patch(t.id, { done: !was });
@@ -414,7 +423,27 @@ const ACT = {
   },
   "new-on"(d) { sheet("task", { f: blank({ date: d.day, time: d.time ? +d.time : null }) }); },
   "bill-new"() { sheet("task", { f: blank({ cat: "bill", repeat: "monthly", date: S.pmonth === monthOf(today()) ? today() : `${S.pmonth}-01` }) }); },
-  edit(d) { if (d.id.startsWith("tally.")) return sheet("owed", { id: d.id }); const t = get(d.id); if (t) sheet("task", { id: t.id, day: d.day, wasRepeat: !!t.repeat, times: Object.values(t.doneOn || {}).filter(Boolean).length, f: blank({ ...t, steps: (t.steps || []).map((s) => ({ ...s })) }) }); },
+  edit(d) { if (d.id.startsWith("tally.")) return sheet("owed", { id: d.id }); if (d.id.startsWith("with.")) return sheet("guest", { id: d.id, day: d.day }); const t = get(d.id); if (t) sheet("task", { id: t.id, day: d.day, wasRepeat: !!t.repeat, times: Object.values(t.doneOn || {}).filter(Boolean).length, f: blank({ ...t, steps: (t.steps || []).map((s) => ({ ...s })), ...(t.guests ? { guests: [...t.guests] } : {}) }) }); },
+  guest(d) { const f = S.sheet.f, on = f.guests || []; f.guests = on.includes(d.e) ? on.filter((e) => e !== d.e) : [...on, d.e]; drawSheet(); },
+  "guest-add"() { S.sheet.adding = true; S.sheet.gerr = ""; drawSheet(); const el = $("#f-guest"); if (el) el.focus(); },
+  async "guest-find"() {
+    const x = S.sheet, mail = (x.mail || "").trim(); if (!mail || x.finding) return; x.finding = true; x.gerr = ""; drawSheet();
+    try {
+      const j = await findPerson(mail);
+      if (!j || !j.ok) x.gerr = (j && j.error) || "Couldn’t reach the server.";
+      else { SHARE.unknown.delete(j.email); knows(j.email, j.name); x.f.guests = [...new Set([...(x.f.guests || []), j.email])]; x.adding = false; x.mail = ""; }
+    } catch (e) { x.gerr = /fetch|network|load failed/i.test(e.message) ? "Can’t reach the server. Check your connection and try again." : e.message; }
+    x.finding = false; if (S.sheet === x) drawSheet();
+  },
+  "person-del"(d) { setPrefs({ people: (prefs().people || []).filter((p) => p.e !== d.e) }); drawSheet(); },
+  async rsvp(d) {
+    const g = inviteOf(d.k), yes = !!d.v; if (!g || S.rsvp) return; S.rsvp = d.k; render(); if (S.sheet) drawSheet(); let bad = "";
+    try { await answer(g, yes); if (yes) knows(g.email, g.name); } catch (e) { bad = /fetch|network|load failed/i.test(e.message) ? "Can’t reach the server. Check your connection and try again." : e.message; }
+    S.rsvp = ""; if (S.sheet && S.sheet.kind === "guest" && !bad) close(); render(); if (S.sheet) drawSheet(); PUSH.soon();
+    if (bad) return toast(bad); toast(yes ? `${g.data.title} is on your calendar` : `${hostOf(g)} will know you can’t make it`, yes ? null : () => ACT.rsvp({ k: d.k, v: 1 }));
+  },
+  news(d) { ui.news = (ui.news || []).filter((n) => n.id !== d.k); saveUi(); render(); },
+  "with-skip"() { const { id, day } = S.sheet, mine = get(id) || { made: Date.now() }, was = mine.skip || {}; put("with", id, { ...mine, skip: { ...was, [day]: true } }); close(); toast("Skipped", () => patch(id, { skip: was })); },
   "edit-idea"(d) { const t = get(d.id); if (t) sheet("idea", { id: t.id, f: { title: t.title, notes: t.notes || "" } }); },
   place(d) { const i = get(d.id); if (!i) return; const now = S.sheet && S.sheet.kind === "idea" ? S.sheet.f : i, p = parseQuick(now.title, newDay(), today()); sheet("task", { idea: i.id, f: blank({ ...p, notes: now.notes || "" }) }); },
   "to-idea"() { const f = S.sheet.f, t = f.title.trim(); if (!t) return $("#f-title").focus(); put("idea", newId(), { title: t, notes: f.notes || "", made: Date.now() }); close(); toast("Saved to On my mind"); },
@@ -537,7 +566,8 @@ const FORM = {
     else { const p = linkAfter(parseQuick(v, S.day, today()), tasks()); put("task", id, { ...p, notes: "", made: now }); toast(`Added for ${midSentence(p.date)}${p.time != null ? " at " + fmtTime(p.time) : ""}`, () => remove(id)); }
     el.focus({ preventScroll: true });
   },
-  task() {
+  async task() {
+    if (S.sheet.adding && S.sheet.f.cat === "event" && (S.sheet.mail || "").trim()) { await ACT["guest-find"](); if (!S.sheet || S.sheet.kind !== "task" || S.sheet.gerr) return; }   // an email typed but not added yet
     const x = S.sheet, f = { ...x.f, title: x.f.title.trim() }; delete f.id; if (!f.title || !f.date) return;
     f.amount = f.cat === "bill" ? num(f.amount) : null; if (f.cat === "bill") { f.time = null; f.dur = null; }
     const id = x.id || newId(), old = x.id && get(x.id);
@@ -548,9 +578,12 @@ const FORM = {
       const was = isDone(old, x.day); delete f.doneOn; delete f.skip; delete f.done; delete f.stepOn;
       if (!f.repeat) { if (f.date === old.date) f.date = x.day; f.done = was; } else if (was) f.doneOn = { [f.date]: true };
     }
+    if (f.cat !== "event" || !(f.guests || []).length) delete f.guests; if (f.guests && !prefs().name && (x.me || "").trim()) setPrefs({ name: x.me.trim().slice(0, 40) });
+    const invited = (f.guests || []).filter((e) => !((old && old.guests) || []).includes(e)).map((e) => ((prefs().people || []).find((p) => p.e === e) || {}).n || e);
     if (f.remind == null || f.remind === "" || f.time == null) delete f.remind; else if (f.remind !== "off") f.remind = +f.remind;
-    put("task", id, { ...f, made: f.made || Date.now() }); if (x.idea) remove(x.idea); close(); toast(x.id ? "Saved" : `Added for ${midSentence(f.date)}`);
+    put("task", id, { ...f, made: f.made || Date.now() }); if (x.idea) remove(x.idea); close(); toast(`${x.id ? "Saved" : `Added for ${midSentence(f.date)}`}${invited.length ? `. ${invited.length === 1 ? invited[0] : `${invited.length} people`} will get the invitation.` : ""}`);
   },
+  myname(form) { setPrefs({ name: form.elements.myname.value.trim().slice(0, 40) }); syncShares(true); toast("Saved"); },
   ask(form) { pgSend(form.elements.q.value); },
   mix() {
     const f = S.sheet.f, days = []; for (let d = f.from; d <= f.to && days.length < 400; d = addDays(d, 1)) days.push(d);
@@ -641,12 +674,14 @@ document.addEventListener("input", (e) => {
   if (d.note) { grow(); clearTimeout(noteTimers[d.note + d.day]); noteTimers[d.note + d.day] = setTimeout(() => setLog(d.note, d.day, t.value.trim() ? t.value : null), 500); return; }
   if (d.jr) { const p = jr.pages.get(jr.open); if (!p) return; if (d.jr === "text") p.text = t.value; else if (d.jr === "said") { p.said = t.value; if (!p.ask) p.ask = askFor(p.day); grow(); return jrEdit(p); } else { p.good = [...(p.good || ["", "", ""])]; p.good[+d.i] = t.value; } if (d.jr === "text") grow(); jrEdit(p); return; }
   if (d.step && S.sheet) { const s = (S.sheet.f.steps || []).find((q) => q.i === d.step); if (s) s.t = t.value; return; }
+  if (d.guest && S.sheet) { S.sheet.mail = t.value; return; } if (d.me && S.sheet) { S.sheet.me = t.value; return; }
   if (d.wait && S.sheet) { S.sheet.keep = { ...(S.sheet.keep || {}), [d.wait]: !t.checked }; return; }
   const x = S.sheet; if (x && t.name === "email") x.email = t.value;
   if (x && x.f && t.name && t.closest(".sheet")) { x.f[t.name] = d.box ? t.checked : d.as === "time" ? fromHhmm(t.value) : t.value; if (d.live || d.box) drawSheet(); }
 });
 document.addEventListener("change", (e) => { const d = e.target.dataset;
   if (e.target.id === "scrap-file") { const f = e.target.files && e.target.files[0]; e.target.value = ""; addPhoto(f); return; }
+  if (d.withremind) { const v = e.target.value, id = d.withremind; put("with", id, { ...(get(id) || { made: Date.now() }), remind: v === "" ? null : v === "off" ? v : +v }); return; }
   if (d.remind) { const v = e.target.value; setPrefs({ remind: { ...remindOf(prefs()), [d.remind]: d.remind === "bills" ? !!v : v === "" ? null : +v } }); return; } if (d.note && !(d.note === "leaf.song" && ANY.test(e.target.value))) { clearTimeout(noteTimers[d.note + d.day]); setLog(d.note, d.day, e.target.value.trim() ? e.target.value : null); } if (d.jr) jrSave(); });
 document.addEventListener("keydown", (e) => {
   const el = !S.sheet && e.target.closest ? e.target.closest("#spage [data-el]") : null, p = cur();
@@ -657,6 +692,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (!S.sheet) return; if (e.key === "Escape") return ACT.shade();
+  if (e.key === "Enter" && e.target.dataset.guest) { e.preventDefault(); ACT["guest-find"](); return; }
   if (e.key === "Enter" && e.target.dataset.step) { e.preventDefault(); if ((S.sheet.f.steps || []).length < 20) ACT["step-add"](); return; }
   if (e.key === "Tab") { const f = [...document.querySelectorAll(".sheet :is(button,input,select,textarea):not([disabled])")], i = f.indexOf(document.activeElement); if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); } }
 });
@@ -672,7 +708,8 @@ async function wake() { // opened again: a new day, sunset, the other device's c
 }
 const tallySoon = () => { for (const pull of [pullTally, pullSpotter]) pull().then((moved) => { if (moved) { render(); PUSH.soon(); } }); };
 onChange((remote) => { if (remote) { applyTheme(); spotFill(); tallySoon(); } else soon(); render(); if (isOpen()) readPages(); PUSH.soon(); });
-onSync(() => { if (S.sheet && S.sheet.kind === "settings") drawSheet(); if (sync.state === "lost" || (sync.state === "ok" && retryPics())) render(); });
+SHARE.moved = () => { render(); PUSH.soon(); if (S.sheet && ["task", "guest", "settings"].includes(S.sheet.kind)) drawSheet(); };
+onSync(() => { if (sync.state === "ok") syncShares(); if (S.sheet && S.sheet.kind === "settings") drawSheet(); if (sync.state === "lost" || (sync.state === "ok" && retryPics())) render(); });
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden) { awaySince = Date.now(); jrSave(); return; }
   if (isOpen() && !ui.stay && awaySince && Date.now() - awaySince > 120000) await jrLock(true);

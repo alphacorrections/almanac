@@ -8,6 +8,7 @@ import { backView } from "./back.js";
 import { iconOf, weekOf } from "../flow.js";
 import { workoutsOn } from "../spotter.js";
 import { ic } from "../icons.js";
+import { inviteCards } from "./invites.js";
 import { prefs } from "../store.js";
 import { isStamp, stamp } from "../stamps.js";
 
@@ -43,7 +44,7 @@ function weekView(list) {
   const hours = Array.from({ length: to - from }, (_, i) => from + i);
   return {
     head: `<header class="top">${title(weekName(mon), mon.slice(0, 4))}<div class="row tools">${round("move", "prev", "Previous week", { n: -1 })}${round("move", "next", "Next week", { n: 1 })}</div></header>${garland(mon.slice(0, 7))}${toggle()}`,
-    full: `<div class="squares wkgrid" style="--hh:${hh}px;--rows:${to - from};--any:${room}"><div class="wkaxis" aria-hidden="true"><span class="wkhead"></span>${most ? '<span class="wkany"></span>' : ""}<span class="wkbody">${hours.map((x) => (x % 2 && small ? "" : `<small style="top:${(x - from) * hh}px">${x % 12 || 12}${x < 12 ? "a" : "p"}</small>`)).join("")}</span></div>${cols.map(col).join("")}</div>${dayPart(list)}`,
+    full: `${inviteCards()}<div class="squares wkgrid" style="--hh:${hh}px;--rows:${to - from};--any:${room}"><div class="wkaxis" aria-hidden="true"><span class="wkhead"></span>${most ? '<span class="wkany"></span>' : ""}<span class="wkbody">${hours.map((x) => (x % 2 && small ? "" : `<small style="top:${(x - from) * hh}px">${x % 12 || 12}${x < 12 ? "a" : "p"}</small>`)).join("")}</span></div>${cols.map(col).join("")}</div>${dayPart(list)}`,
   };
 }
 
@@ -54,7 +55,7 @@ export function calendarView() {
   const m = S.month, first = `${m}-01`, start = monday(first), lead = (toDate(first).getDay() + 6) % 7, n = Math.ceil((lead + monthLen(m)) / 7) * 7;
   return {
     head: `<header class="top">${title(fmtDay(first, { month: "long" }), m.slice(0, 4))}<div class="row tools">${round("move", "prev", `Go to ${fmtDay(shiftMonth(m, -1), { month: "long" })}`, { n: -1 })}${round("move", "next", `Go to ${fmtDay(shiftMonth(m, 1), { month: "long" })}`, { n: 1 })}</div></header>${garland(m)}${toggle()}`,
-    full: `<div class="squares"><div class="dows" aria-hidden="true">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => `<span>${lay === "one" ? x[0] : x}</span>`).join("")}</div><div class="sqs">${Array.from({ length: n }, (_, i) => square(list, addDays(start, i))).join("")}</div></div>
+    full: `${inviteCards()}<div class="squares"><div class="dows" aria-hidden="true">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => `<span>${lay === "one" ? x[0] : x}</span>`).join("")}</div><div class="sqs">${Array.from({ length: n }, (_, i) => square(list, addDays(start, i))).join("")}</div></div>
       ${dayPart(list)}`,
   };
 }

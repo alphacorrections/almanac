@@ -5,6 +5,7 @@ import { hash } from "./draw.js";
 import { planNudges, remindOf } from "./nudges.js";
 import { all, logsOf, prefs, saveUi, ui } from "./store.js";
 import { tallyTasks } from "./tally.js";
+import { sharedTasks } from "./share.js";
 
 export const PUSH = {
   reg: null, sub: null, busy: false, err: "", timer: 0,
@@ -38,7 +39,7 @@ export const PUSH = {
   /** Sends the server the next few days of reminders, if they've changed since the last time this phone sent them. */
   async plan(force) {
     const r = remindOf(prefs()); if (!CLOUD.on() || (!r.on && !ui.nudged)) return;
-    const items = planNudges({ tasks: [...all("task"), ...tallyTasks()], trackers: all("leaf").filter((l) => l.what === "tracker" && !l.away), logsOf }, r, Date.now());
+    const items = planNudges({ tasks: [...all("task"), ...tallyTasks(), ...sharedTasks()], trackers: all("leaf").filter((l) => l.what === "tracker" && !l.away), logsOf }, r, Date.now());
     const doc = JSON.stringify(items), mark = `${CLOUD.s.uid}:${items.length}:${hash(doc)}`;
     if (!force && mark === ui.nudged) return;
     const j = await CLOUD.fn("push", { action: "plan", items });

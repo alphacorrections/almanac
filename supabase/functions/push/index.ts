@@ -89,7 +89,7 @@ const str = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").tr
 function clean(x: any) {
   if (!x || typeof x !== "object") return null;
   const id = String(x.id || ""), at = Date.parse(String(x.at || "")), title = str(x.title, 120), url = String(x.url || "");
-  if (!/^[\w.:-]{1,80}$/.test(id) || !title || !isFinite(at)) return null;
+  if (!/^[\w.:-]{1,80}$/.test(id) || id.startsWith("inv.") || !title || !isFinite(at)) return null;
   if (at < Date.now() - 60_000 || at > Date.now() + 15 * 864e5) return null;
   if (!/^[a-z0-9/-]{0,60}$/.test(url)) return null;
   return { id, at: new Date(at).toISOString(), title, body: str(x.body, 300), tag: str(x.tag, 60), url };
@@ -136,7 +136,8 @@ Deno.serve(async (req) => {
       for (const x of (Array.isArray(b.items) ? b.items : []).slice(0, 120)) { const n = clean(x); if (n && !seen.has(n.id) && list.length < 80) { seen.add(n.id); list.push(n); } }
       const doc = sql.json(list as never);   // one value the database reads as a list
       await sql.begin(async (t) => {
-        await t`delete from public.nudges where user_id = ${user.id} and sent_at is null and id not in (select x->>'id' from jsonb_array_elements(${doc}) x)`;
+        // Invitations (inv.…) come from the share function, not from this phone's plan, so they're left to go out.
+        await t`delete from public.nudges where user_id = ${user.id} and sent_at is null and id not like 'inv.%' and id not in (select x->>'id' from jsonb_array_elements(${doc}) x)`;
         await t`insert into public.nudges (user_id, id, at, title, body, tag, url)
                 select ${user.id}::uuid, x->>'id', (x->>'at')::timestamptz, x->>'title', x->>'body', x->>'tag', x->>'url' from jsonb_array_elements(${doc}) x
                 on conflict (user_id, id) do update set at = excluded.at, title = excluded.title, body = excluded.body, tag = excluded.tag, url = excluded.url

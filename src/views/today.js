@@ -7,6 +7,7 @@ import { iconOf, pickFew } from "../flow.js";
 import { lay } from "../layout.js";
 import { finished } from "../lookback.js";
 import { ic } from "../icons.js";
+import { inviteCards } from "./invites.js";
 import { canWait, dayFlow, dayOf, ideaRow, leaves, lines, roughDay, spotterDay, tasks, trackRow } from "./parts.js";
 
 function catchup(list) {
@@ -45,7 +46,7 @@ export function todayView() {
   const welcome = fresh ? bubble("Hi, I’m pAIge. Add something for today, or pick the pages you want in here: trackers, lists, bills and more.", btn("gallery", "Pick your pages") + btn("welcomed", "Later", "line"), "Welcome") : "";
   return {
     head: `<header class="top">${title(dayName(d), `${fmtDay(d, { weekday: "long", month: "long", day: "numeric" })}${night && d === t ? `<span class="moon">, ${moon().toLowerCase()}</span>` : ""}`)}${tools()}</header>${week(d, list)}${quick("task", `Add something for ${midSentence(d)}`, "Add a to-do")}`,
-    left: `${welcome}${catchup(list)}<section class="group">${mine.length ? `${dayFlow(list, d)}<p class="sub count">${done === mine.length ? `All ${done > 1 ? done + " " : ""}done.` : done ? `${done} done, ${mine.length - done} to go.` : `${mine.length} planned.`}</p>${d === t ? `<div class="btns end">${btn("hard", "Hard day?", "quiet")}</div>` : ""}` : fresh ? "" : empty("Nothing planned. Try typing “Laundry tomorrow at 4pm”.") + dayFlow(list, d)}</section>`,
+    left: `${welcome}${d === t ? inviteCards() : ""}${catchup(list)}<section class="group">${mine.length ? `${dayFlow(list, d)}<p class="sub count">${done === mine.length ? `All ${done > 1 ? done + " " : ""}done.` : done ? `${done} done, ${mine.length - done} to go.` : `${mine.length} planned.`}</p>${d === t ? `<div class="btns end">${btn("hard", "Hard day?", "quiet")}</div>` : ""}` : fresh ? "" : empty("Nothing planned. Try typing “Laundry tomorrow at 4pm”.") + dayFlow(list, d)}</section>`,
     right: `${trackRow(d)}${spotterDay(d)}${d === t ? comingUpList(list) : ""}${ideas.length ? `<section class="group"><h2>On my mind</h2><div class="todos">${ideas.slice(0, 4).map(ideaRow).join("")}</div>${ideas.length > 4 ? btn("leaf", `See all ${ideas.length}`, "quiet", { id: "ideas" }) : ""}</section>` : ""}`,
   };
 }

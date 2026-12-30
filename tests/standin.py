@@ -14,6 +14,7 @@ class Store:
     def __init__(self):
         self.rows, self.lock, self.last, self.mail, self.down = {}, threading.Lock(), datetime.now(timezone.utc), [], False
         self.spot, self.mixes = "none", []   # Spotify
+        self.shared, self.guests, self.names, self.share_asks = {}, {}, {}, []   # invitations
         self.workouts, self.nights = [], []   # the Spotter link
         self.due, self.due_asks, self.watch = [], 0, {}   # the Tally link and the watch
         self.users, self.asked, self.replies, self.pushes, self.subs, self.plans = {}, [], [], [], {}, {}   # pAIge and reminders
@@ -57,6 +58,51 @@ def make(store):
             store.users[uid] = email
             return {"access_token": f"at:{uid}:{uuid.uuid4()}", "refresh_token": f"rt:{email}", "expires_in": 3600, "user": {"id": uid, "email": email}}
 
+        def share(self, me, b):
+            """The same answers as supabase/functions/share, which has its own tests against a real database."""
+            by_mail = {m.lower(): u for u, m in store.users.items()}
+            data = lambda x: {"title": x["title"], "date": x["date"], "time": x.get("time"), "dur": x.get("dur"), "repeat": x.get("repeat", ""), "skip": x.get("skip", []), "icon": x.get("icon", ""), "color": x.get("color", "")}
+
+            def mine():
+                sent = [{"id": i, "data": e["data"], "cancelled": e["cancelled"], "guests": [{"email": store.users[g].lower(), "name": store.names.get(g, ""), "status": s} for (o2, i2, g), s in store.guests.items() if (o2, i2) == (o, i) and s != "off"]} for (o, i), e in store.shared.items() if o == me]
+                got = [{"owner": o, "id": i, "data": store.shared[(o, i)]["data"], "cancelled": store.shared[(o, i)]["cancelled"] or s == "off", "status": s, "email": store.users[o].lower(), "name": store.names.get(o, "")} for (o, i, g), s in store.guests.items() if g == me]
+                return {"ok": True, "sent": sent, "got": got}
+            if b.get("name") is not None:
+                store.names[me] = b["name"]
+            if b["action"] == "find":
+                m = b["email"].strip().lower()
+                return {"ok": True, "email": m, "name": store.names.get(by_mail[m], "")} if m in by_mail and by_mail[m] != me else {"ok": False, "error": "Nobody on Almanac uses that email. Check which one they sign in with."}
+            if b["action"] == "sync":
+                unknown = []
+                for x in b["events"]:
+                    k = (me, x["id"])
+                    who = [by_mail[g] for g in x["guests"] if g in by_mail]
+                    unknown += [g for g in x["guests"] if g not in by_mail]
+                    if k not in store.shared and not who:
+                        continue
+                    old = store.shared.get(k)
+                    d = data(x)
+                    moved = old and (old["data"]["date"], old["data"]["time"]) != (d["date"], d["time"])
+                    store.shared[k] = {"data": d, "cancelled": False}
+                    for g in who:
+                        s = store.guests.get((*k, g))
+                        if s in (None, "off"):
+                            store.guests[(*k, g)] = "yes" if x.get("origin") and store.guests.get((me, x["origin"], g)) == "yes" else "asked"
+                        elif s == "no" and moved:
+                            store.guests[(*k, g)] = "asked"
+                    for (o, i, g) in list(store.guests):
+                        if (o, i) == k and g not in who:
+                            store.guests[(o, i, g)] = "off"
+                for i in b["cancel"]:
+                    if (me, i) in store.shared:
+                        store.shared[(me, i)]["cancelled"] = True
+                return {**mine(), "unknown": unknown}
+            k = (b["owner"], b["id"], me)
+            if k not in store.guests or store.shared[k[:2]]["cancelled"]:
+                return {**mine(), "ok": False, "error": "That invitation isn’t there anymore."}
+            store.guests[k] = "yes" if b["yes"] else "no"
+            return mine()
+
         def do_POST(self):
             u, q, b = urlparse(self.path), parse_qs(urlparse(self.path).query), self.body()
             if store.down:
@@ -92,6 +138,9 @@ def make(store):
                 uid = self.who()
                 if not uid:
                     return self.send(401, {"ok": False, "error": "Sign in again."})
+                if u.path == "/functions/v1/share":
+                    store.share_asks.append((uid, b))
+                    return self.send(200, self.share(uid, b))
                 if u.path == "/functions/v1/spotify":
                     act = b.get("action")
                     m = re.search(r"(?:open\.spotify\.com/|spotify:)(track|album)[/:]([A-Za-z0-9]{10,40})", b.get("url") or "")

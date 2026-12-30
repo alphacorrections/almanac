@@ -22,6 +22,7 @@ import { SPOT, hm, liftLine, nightOn, spotOn, workoutLine, workoutsOn } from "..
 import { canWait, dayOf, lines, tasks } from "./parts.js";
 import { dayPanel, savedIn } from "./pages.js";
 import { isOpen, locks } from "./journal.js";
+import { guestSheet, invitePart, inviteSettings } from "./invites.js";
 
 const bar = (name, done) => `<div class="between bar"><h2>${name}</h2>${done ? btn("close", "Done") : round("close", "x", "Close")}</div>`;
 const f = (id, label, x, k, more = "") => field(id, label, `<input id="${id}" name="${k}" value="${esc(x.f[k] ?? "")}" autocomplete="off" ${more}>`);
@@ -47,7 +48,7 @@ const tintPart = (x) => `<div class="field"><p class="lab">Main color</p><div cl
 const sample = (L) => { const mon = `${monthOf(today())}-`, vals = { mood: ["happy", "calm", "", "tired", "excited", "", "soso"], sleep: [8, 6.5, null, 9.5, 7, null, 4.5], count: [1, 0.6, null, 0.3, 1, null, 0.8].map((n) => n && n * (L.goal || 8)), scale: [5, 3, null, 4, 1, null, 2], note: ["x", "x", null, "x", "x", null, "x"], yes: [true, true, null, true, true, null, true] }[L.type]; return vals.map((n, i) => mark(L, n, mon + String(i + 1).padStart(2, "0"), i)).join(""); };
 
 /** "Right after": something else on the same day, or a cue in their own words. Only for things without a time. */
-const afterPart = (x) => { const v = x.f, day = x.day || v.date, own = v.afterId === "~" || (!v.afterId && v.after), list = dayTasks(tasks(), day).concat(v.repeat ? tasks().filter((t) => t.repeat && !fallsOn(t, day)) : []).filter((t) => !t.tally && t.cat !== "bill" && t.id !== x.id && t.afterId !== x.id), seen = new Set();
+const afterPart = (x) => { const v = x.f, day = x.day || v.date, own = v.afterId === "~" || (!v.afterId && v.after), list = dayTasks(tasks(), day).concat(v.repeat ? tasks().filter((t) => t.repeat && !fallsOn(t, day)) : []).filter((t) => !t.tally && !t.host && t.cat !== "bill" && t.id !== x.id && t.afterId !== x.id), seen = new Set();
   const opts = list.filter((t) => { const k = t.origin || t.id; return k !== x.id && !seen.has(k) && seen.add(k); }), pick = own ? "~" : v.afterId || "";
   return `${field("f-after", "Right after (optional)", `<select id="f-after" name="afterId" data-live="1"><option value="">Nothing, any time is fine</option>${opts.map((t) => `<option value="${esc(t.origin || t.id)}"${pick === (t.origin || t.id) ? " selected" : ""}>${esc(t.title)}</option>`).join("")}<option value="~"${pick === "~" ? " selected" : ""}>Something else…</option></select>`)}
     ${own ? field("f-cue", "After I…", `<input id="f-cue" name="after" value="${esc((v.after || "").replace(/^i\s+/i, ""))}" maxlength="80" placeholder="brush my teeth" autocomplete="off">`) : `<p class="sub">Tying a habit to something you already do makes it easier to remember.</p>`}`; };
@@ -64,12 +65,13 @@ export function mixName(a, b) {
 export const SHEETS = {
   task(x) {
     const v = x.f, isNew = !x.id, rep = !isNew && x.wasRepeat, bill = v.cat === "bill", durs = v.dur && !DURS.includes(v.dur) ? [...DURS, v.dur].sort((a, b) => a - b) : DURS;
-    return `<form data-form="task" class="stack">${bar(isNew ? (bill ? "New bill" : "New to-do") : bill ? "Bill" : "To-do")}
+    return `<form data-form="task" class="stack">${bar(isNew ? (bill ? "New bill" : v.cat === "event" ? "New event" : "New to-do") : bill ? "Bill" : v.cat === "event" ? "Event" : "To-do")}
       ${f("f-title", "What", x, "title", 'maxlength="300" required')}
       <div class="chips" role="group" aria-label="Kind">${Object.entries(CATS).map(([k, c]) => `<button type="button" class="chip" data-act="f" data-k="cat" data-v="${k}" aria-pressed="${v.cat === k}" style="--c:var(--${c.c})">${ic(c.icon, 17)}${c.name}</button>`).join("")}</div>
       <div class="two">${field("f-date", v.repeat ? "Starts" : bill ? "Due" : "Day", `<input id="f-date" name="date" type="date" value="${esc(v.date)}" required>`)}
       ${bill ? field("f-amt", "Amount (optional)", `<input id="f-amt" name="amount" data-as="num" inputmode="decimal" value="${esc(v.amount ?? "")}" autocomplete="off">`) : field("f-time", "Time (optional)", `<input id="f-time" name="time" data-as="time" data-live="1" type="time" value="${hhmm(v.time)}">`)}</div>
       ${bill || v.time == null || !remindOf(prefs()).on ? "" : field("f-remind", "Remind me", `<select id="f-remind" name="remind">${[["", `The usual (${LEADS.find((l) => l[0] === remindOf(prefs()).lead)[1].toLowerCase()})`], ...LEADS, ["off", "Don’t remind me"]].map(([k, n]) => `<option value="${k}"${String(v.remind ?? "") === String(k) ? " selected" : ""}>${n}</option>`).join("")}</select>`)}
+      ${v.cat === "event" ? invitePart(x) : ""}
       ${bill || v.time != null ? "" : afterPart(x)}
       ${bill ? "" : `<div class="field"><p class="lab">How long</p><div class="chips" role="group" aria-label="How long">${durs.map((n) => chip("f", fmtDur(n), v.dur === n, { k: "dur", v: n }, "plain")).join("")}</div></div>`}
       ${field("f-rep", "Repeats", `<select id="f-rep" name="repeat" data-live="1">${Object.entries(REPEATS).map(([k, n]) => `<option value="${k}"${(v.repeat || "") === k ? " selected" : ""}>${n}</option>`).join("")}</select>`)}
@@ -199,6 +201,7 @@ export const SHEETS = {
       ${mine.length ? `<details><summary>Everything you’ve written</summary><ul class="hist">${mine.map((l) => `<li data-key="ln${esc(l.id)}"><span>${esc(l.text)}</span>${round("line-del", "trash", "Delete this line", { id: l.id })}</li>`).join("")}</ul></details>` : ""}
       <p class="sub">These are saved with your to-dos, not locked like your journal. pAIge never sees them. If it’s more than a hard day, you can call or text 988 any time in the US.</p>`;
   },
+  guest: (x) => guestSheet(x, bar),
   owed(x) {
     const t = tasks().find((k) => k.id === x.id); if (!t) return `${bar("Due date", true)}<p>Tally doesn’t have this one anymore.</p>`;
     return `${bar(esc(t.title), true)}<p>Due <b>${midSentence(t.date)}</b>${t.amount ? `, ${money(t.amount)}` : ""}.${t.paid ? " Tally has it as paid." : ""}</p><p class="sub">This comes from Tally, so change it there. Ticking it off here is only a mark for you. It doesn’t tell Tally it’s paid.</p>`;
@@ -266,7 +269,7 @@ export const SHEETS = {
       <h3>Night mode</h3>${seg("night", [["off", "Off"], ["sunset", "At sunset"], ["always", "Always"]], p.night)}<p class="sub">${note}</p>
       ${p.night === "sunset" ? `<div class="btns">${ui.loc ? btn("unloc", "Forget my location", "quiet") : btn("loc", "Use my location", "line")}</div><p class="sub">${ui.loc ? "Your rough location stays on this phone." : "The time is a guess from your time zone. Your location makes it exact, and it stays on this phone."}</p>` : ""}
       <hr><h3>Reminders</h3>${remind}
-      ${signed ? `<hr><h3>Tally</h3>${x.terr || TALLY.err ? `<p class="err" role="alert">${esc(x.terr || TALLY.err)}</p>` : ""}${linked() && !x.tbusy ? `<p class="sub">Linked. Your bills and card payments show on their due dates.</p><div class="btns">${btn("tally-now", "Check now", "line")}${btn("tally-off", "Unlink", "quiet")}</div>` : `<p class="sub">Show when your bills and card payments are due. In Tally, open Settings, find Almanac, and tap Link Almanac. Then put the code here.</p><form data-form="tally" class="stack">${field("tcode", "Code from Tally", '<input id="tcode" name="tcode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" required>')}<div class="btns"><button class="btn"${x.tbusy ? " disabled" : ""}>${x.tbusy ? "Linking…" : "Link it"}</button></div></form>`}
+      ${signed ? `${inviteSettings()}<hr><h3>Tally</h3>${x.terr || TALLY.err ? `<p class="err" role="alert">${esc(x.terr || TALLY.err)}</p>` : ""}${linked() && !x.tbusy ? `<p class="sub">Linked. Your bills and card payments show on their due dates.</p><div class="btns">${btn("tally-now", "Check now", "line")}${btn("tally-off", "Unlink", "quiet")}</div>` : `<p class="sub">Show when your bills and card payments are due. In Tally, open Settings, find Almanac, and tap Link Almanac. Then put the code here.</p><form data-form="tally" class="stack">${field("tcode", "Code from Tally", '<input id="tcode" name="tcode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" required>')}<div class="btns"><button class="btn"${x.tbusy ? " disabled" : ""}>${x.tbusy ? "Linking…" : "Link it"}</button></div></form>`}
       <hr><h3>Spotter</h3>${x.serr || SPOT.err ? `<p class="err" role="alert">${esc(x.serr || SPOT.err)}</p>` : ""}${spotOn() && !x.sbusy ? `<p class="sub">Linked. Your workouts and Oura sleep color in Gym and Sleep. A day you log by hand is kept. pAIge sees your workouts, not your sleep.</p><div class="btns">${btn("spot-now", "Check now", "line")}${btn("spot-off", "Unlink", "quiet")}</div>` : `<p class="sub">Bring in your workouts and Oura sleep. In Spotter, open Settings, Almanac, and tap Link Almanac. Then put the code here.</p><form data-form="spotter" class="stack">${field("scode", "Code from Spotter", '<input id="scode" name="scode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" required>')}<div class="btns"><button class="btn"${x.sbusy ? " disabled" : ""}>${x.sbusy ? "Linking…" : "Link it"}</button></div></form>`}
       <hr><h3>Sleep from your watch</h3><p class="sub">Your Garmin can fill in the Sleep page for you.</p><div class="btns">${btn("watch", "Set it up or check on it", "line")}</div>` : ""}
       <hr><h3>Account</h3>${x.err ? `<p class="err" role="alert">${esc(x.err)}</p>` : ""}${acct}${jr}<hr><p class="sub">Almanac ${__VERSION__}</p>`;

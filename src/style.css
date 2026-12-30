@@ -494,3 +494,8 @@ body[data-sheet=paige] #toast { bottom: calc(var(--safe-b) + 156px); }   /* clea
 .lookrow { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 12px; border: 2px solid var(--ink); border-radius: var(--wob); background: var(--paper); font-weight: 600; } .lookrow .strip { flex: 1; max-width: 190px; }
 button.garland { width: 100%; min-height: 46px; align-items: center; } .garland .dr.stamp { width: 34px; }
 .diary button > i.who { width: 34px; }
+
+/* ---------- invitations ---------- */
+.invite h2 { font-size: 30px; } .invite .sub:first-child { margin-bottom: -8px; } .chip small { font-weight: 500; color: inherit; } .steprow .btn { flex: none; } .steprow input { min-width: 0; }
+.hist .mail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; } .tab span { position: relative; } .spotdot { position: absolute; right: 4px; top: 0; width: 11px; height: 11px; border: 2px solid var(--ink); border-radius: 50%; background: var(--red); }
+[data-lay=two] .page > .headblock > .garland { width: calc(50% - 14px); }

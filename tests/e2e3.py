@@ -162,6 +162,199 @@ def icons(b, store):
     p.context.close()
 
 
+def minutes(p, n, base="2026-12-29T14:30:00-05:00"):
+    """Moves the phone's clock on, which is what lets it ask the server again."""
+    from datetime import datetime, timedelta
+    p.at = getattr(p, "at", datetime.fromisoformat(base)) + timedelta(minutes=n)
+    p.clock.set_fixed_time(p.at.isoformat())
+
+
+def back(p):
+    """As if they put the phone down and picked it up again a minute later."""
+    minutes(p, 1)
+    p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+
+def event(p, title, day, time=None, dur=None, repeat=None):
+    tab(p, "today")
+    p.click(".nav .add")
+    p.fill("#f-title", title)
+    p.click('.sheet [data-k=cat][data-v=event]')
+    p.fill("#f-date", day)
+    if time:
+        p.fill("#f-time", time)
+    if dur:
+        p.click(f'.sheet [data-k=dur][data-v="{dur}"]')
+    if repeat:
+        p.select_option("#f-rep", repeat)
+
+
+def submit(p):
+    p.click(".sheet form[data-form=task] > .btns .btn:not(.line):not(.quiet)")
+    p.wait_for_selector(".sheet", state="detached")
+
+
+def day_of(p, day):
+    tab(p, "calendar")
+    p.click('[data-act=mode][data-v=month]')
+    if not p.query_selector(f'.sq[data-day="{day}"]:not(.out)'):
+        p.click("[data-act=move][data-n='1']")
+    p.click(f'.sq[data-day="{day}"]')
+
+
+def invites(b, store):
+    her, him = "fern@example.com", "kev@example.com"
+    k = start(b, email=him)
+    e2e.quick(k, "task", "Dentist on Jan 2 at 6:30pm for 45 min")
+    e2e.quick(k, "task", "Buy her a present")
+    ok(e2e.sync_now(k), "his planner is synced")
+    f = start(b, email=her)
+    e2e.quick(f, "task", "Therapy on Jan 2 at 9am")
+    event(f, "Date night", "2027-01-02", "19:00", 120)
+    ok(see(f, ".sheet", "Invite someone") and see(f, ".sheet", "once they say yes"), "an event can invite someone")
+    audit(f, "new event, closed Duo")
+    f.click('.sheet [data-k=cat][data-v=chore]')
+    ok("Invite someone" not in text(f, ".sheet"), "chores and to-dos don't")
+    f.click('.sheet [data-k=cat][data-v=event]')
+    f.click("[data-act=guest-add]")
+    f.fill("#f-guest", "nobody@example.com")
+    f.press("#f-guest", "Enter")
+    ok(see(f, ".sheet .err", "Nobody on Almanac") and f.query_selector(".sheet") is not None, "an email that isn't on Almanac is caught right away")
+    f.fill("#f-guest", " Kev@example.com ")
+    f.click("[data-act=guest-find]")
+    ok(see(f, ".sheet .chip[data-act=guest]", "kev@example.com") and f.get_attribute(".chip[data-act=guest]", "aria-pressed") == "true", "his is added")
+    ok(see(f, ".sheet", "Not your notes or steps"), "it says what he'll see")
+    f.fill("#f-me", "Fernanda")
+    f.fill("#f-notes", "the ring is in the drawer")
+    f.locator(".chip[data-act=guest]").scroll_into_view_if_needed()
+    audit(f, "an event with a guest")
+    snap(f, "120-invite")
+    submit(f)
+    ok(toast(f, "will get the invitation"), "saving says it's on its way", text(f, "#toast"))
+    f.wait_for_function("() => true")
+    e2e.sync_now(f)
+    f.wait_for_timeout(300)
+    sent = json.dumps([x for u, x in store.share_asks if u == uid_of(her) and x.get("events")])
+    ok("Date night" in sent and "ring is in" not in sent and "Therapy" not in sent, "only the event goes out: no notes, nothing else from her calendar", sent[:300])
+
+    back(k)
+    ok(see(k, ".invite", "Fernanda invited you", 8000) and see(k, ".invite", "Saturday, January 2 at 7:00 PM, for 2 hr"), "he's asked, by name", text(k, ".page")[:200])
+    ok("Dentist at 6:30 PM" in text(k, ".invite"), "and told what else he has then")
+    ok("Therapy" not in text(k, ".page") and "drawer" not in json.dumps(k.evaluate("JSON.parse(localStorage.getItem('almanac.ui')).shared")), "he sees nothing else of hers")
+    audit(k, "an invitation")
+    snap(k, "121-asked")
+    day_of(k, "2027-01-02")
+    ok("Date night" not in text(k, ".dayof") and k.query_selector(".invite") is not None, "it isn't on his calendar until he says yes")
+    tab(k, "today")
+    k.click('.invite [data-act=rsvp][data-v="1"]')
+    ok(toast(k, "Date night is on your calendar") and not k.query_selector(".invite"), "one tap says yes")
+    day_of(k, "2027-01-02")
+    ok("With Fernanda" in k.locator(".dayof .blk", has_text="Date night").inner_text(), "and it's on his calendar")
+    audit(k, "his day with her event")
+    snap(k, "122-on-his-calendar")
+    ok(e2e.sync_now(k) and "Date night" not in json.dumps([r["data"] for r in store.rows[uid_of(him)].values()]), "without being copied into his planner")
+    day_of(k, "2027-01-02")
+    k.locator(".dayof .blk", has_text="Date night").locator(".open").click()
+    ok(see(k, ".sheet", "Fernanda invited you") and not k.query_selector(".sheet form"), "opening it shows whose it is, with nothing to edit")
+    audit(k, "her event, opened")
+    close(k)
+    ok(k.locator(".dayof .blk[data-drag]", has_text="Date night").count() == 0, "he can't drag it")
+
+    back(f)
+    day_of(f, "2027-01-02")
+    ok(see(f, ".dayof", "With ", 8000), "she sees he's coming", text(f, ".dayof"))
+    ok(not any(w in text(f, ".page") + json.dumps(f.evaluate("JSON.parse(localStorage.getItem('almanac.ui')).shared")) for w in ("present", "Dentist")), "and nothing of his")
+    f.locator(".dayof .blk", has_text="Date night").locator(".open").click()
+    ok("coming" in text(f, ".chip[data-act=guest]"), "the event says so too")
+    f.fill("#f-time", "20:00")
+    submit(f)
+    e2e.sync_now(f)
+    f.wait_for_timeout(300)
+    back(k)
+    ok(see(k, ".bubble", "Fernanda moved Date night", 8000) and see(k, ".bubble", "8:00 PM"), "a new time reaches him, and he's told", text(k, ".page")[:300])
+    ok("8:00" in k.locator(".dayof .blk", has_text="Date night").inner_text(), "his calendar has the new time")
+    audit(k, "news of a move")
+    snap(k, "123-moved")
+    k.click("[data-act=news]")
+    ok(k.locator(".bubble", has_text="moved").count() == 0, "Got it puts it away")
+
+    # deleting: Undo wins, then it's called off
+    day_of(f, "2027-01-02")
+    f.locator(".dayof .blk", has_text="Date night").locator(".open").click()
+    n = len(store.share_asks)
+    f.click(".sheet [data-act=del]")
+    f.click("#toast [data-act=undo]")
+    e2e.sync_now(f)
+    f.wait_for_timeout(300)
+    ok(not any(x.get("cancel") for _, x in store.share_asks[n:]), "deleting and undoing doesn't call anything off")
+    day_of(f, "2027-01-02")
+    f.locator(".dayof .blk", has_text="Date night").locator(".open").click()
+    f.click(".sheet [data-act=del]")
+    e2e.sync_now(f)
+    back(f)
+    f.wait_for_timeout(1500)
+    back(k)
+    ok(see(k, ".bubble", "called off Date night", 8000) and "Date night" not in text(k, ".dayof"), "deleting it takes it off his calendar and tells him", text(k, ".page")[:300])
+    snap(k, "124-called-off")
+    k.click("[data-act=news]")
+
+    # someone known is one tap; a weekly thing; saying no, and changing his mind
+    event(f, "Sunday walk", "2027-01-03", "10:00", repeat="weekly")
+    f.click('.chip[data-act=guest]')
+    ok(not f.query_selector("#f-me"), "her name is only asked once")
+    submit(f)
+    e2e.sync_now(f)
+    f.wait_for_timeout(300)
+    back(k)
+    tab(k, "today")
+    ok(see(k, ".invite", "Every week, from Sunday, January 3", 8000), "a repeat says how often", text(k, ".invite"))
+    k.click('.invite [data-act=rsvp][data-v=""]')
+    ok(toast(k, "Fernanda will know you can’t make it") and not k.query_selector(".invite"), "he can say no")
+    back(f)
+    day_of(f, "2027-01-03")
+    ok(see(f, ".dayof", "can’t make it", 8000), "she sees that", text(f, ".dayof"))
+    tab(k, "today")
+    k.click(".top [data-act=settings]")
+    ok(see(k, ".sheet", "You said no to"), "a no can be changed in Settings")
+    audit(k, "settings with invitations")
+    k.click('.sheet .hist [data-act=rsvp]')
+    ok(toast(k, "is on your calendar"), "and is")
+    close(k)
+    day_of(k, "2027-01-10")
+    k.locator(".dayof .blk", has_text="Sunday walk").locator(".tick").click()
+    ok(k.locator(".dayof .blk.done", has_text="Sunday walk").count() == 1, "he can tick off his own")
+    back(f)
+    day_of(f, "2027-01-10")
+    ok(f.locator(".dayof .blk.done").count() == 0, "which doesn't tick hers")
+    k.locator(".dayof .blk", has_text="Sunday walk").locator(".open").click()
+    k.click("[data-act=with-skip]")
+    ok("Sunday walk" not in text(k, ".dayof"), "he can skip one week without leaving")
+    day_of(k, "2027-01-03")
+    ok("Sunday walk" in text(k, ".dayof"), "the other weeks stay")
+
+    # pAIge can read it but not move it; a second phone; signing out
+    store.replies.append("Noted.\n```almanac\n" + json.dumps({"do": "move", "id": next(x for x in k.evaluate("JSON.parse(localStorage.getItem('almanac.ui')).shared.got.map((g) => 'with.' + g.owner + '.' + g.id)")[-1:]), "from": "2027-01-03", "date": "2027-01-04", "time": "10:00"}) + "\n```")
+    tab(k, "today")
+    k.click(".top [data-act=paige]")
+    k.fill("#q-paige", "move the walk")
+    k.press("#q-paige", "Enter")
+    ok(see(k, ".said", "Noted") and k.locator(".offer").count() == 0, "pAIge can't move someone else's event")
+    close(k)
+    k2 = start(b, "open", email=him)
+    ok(see(k2, ".page", "Today") and k2.evaluate("JSON.parse(localStorage.getItem('almanac.ui')).shared.got.length") >= 1, "his other phone gets them too")
+    day_of(k2, "2027-01-03")
+    ok(see(k2, ".dayof", "With Fernanda", 8000), "on the calendar there")
+    audit(k2, "open Duo, his calendar")
+    snap(k2, "125-open", "open")
+    k2.context.close()
+    k.click(".top [data-act=settings]")
+    k.click("[data-act=signout]")
+    k.wait_for_selector("#f-email")
+    ok(k.evaluate("!(JSON.parse(localStorage.getItem('almanac.ui')).shared)"), "signing out clears what others shared from the phone")
+    k.context.close()
+    f.context.close()
+
+
 def main(b, store):
     which = [a for a in sys.argv[1:] if a != "shots"]
     for name, fn in SECTIONS:
@@ -173,6 +366,6 @@ def main(b, store):
         sys.exit(1)
 
 
-SECTIONS = [("icons", icons)]
+SECTIONS = [("icons", icons), ("invites", invites)]
 if __name__ == "__main__":
     run(main)
