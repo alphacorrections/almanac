@@ -18,6 +18,7 @@ import { TALLY, pullTally, tallyTasks } from "./tally.js";
 import { SPOT, logsForPaige, pullSpotter, spotFill, workoutsForPaige } from "./spotter.js";
 import { $, S, bubble, btn, esc } from "./ui.js";
 import { dayFacts, leaves, tasks } from "./views/parts.js";
+import { cheer } from "./lookback.js";
 import { todayView } from "./views/today.js";
 import { calendarView } from "./views/calendar.js";
 import { didsOf, milesNow, pagesView } from "./views/pages.js";
@@ -150,6 +151,9 @@ function jrStart(day) {
   const id = newId(), l = locks().map((x) => x.id).find((x) => jr.keys[x]); jrDrop();
   jr.pages.set(id, { day, text: "", good: ["", "", ""], made: Date.now(), l, at: 0, fresh: true }); jr.open = id; jr.state = ""; A.sel = A.tool = null; render(); topOf();
 }
+/** Goes to one day's page. If the journal is locked, it opens there as soon as it's unlocked. */
+function jrFor(day) { S.tab = "journal"; S.leaf = null; if (isOpen() && !jr.code) return jrStart(day); jr.want = day; render(); topOf(); }
+function jrWant() { const day = jr.want; jr.want = ""; if (day && isOpen() && !jr.code && S.tab === "journal") jrStart(day); else render(); }
 async function jrLock(quiet) {
   await jrSave(); jr.keys = {}; jr.pages = new Map(); jr.open = null; jr.state = ""; jr.err = ""; jr.code = ""; dropPics();
   if (ui.stay) { ui.stay = false; saveUi(); } keyRing.clear().catch(() => {}); render(); if (!quiet) toast("Locked");
@@ -302,16 +306,19 @@ function go(where) { if (where !== "today") return; if (S.sheet) close(); S.tab 
 
 /* ---------- what each button does ---------- */
 const ACT = {
-  tab(d) {
+  tab(d) { if (d.tab !== "journal") jr.want = "";
     const same = S.tab === d.tab; S.tab = d.tab; if (S.leaf) { S.leaf = null; history.replaceState(null, ""); }
     if (d.tab === "today") S.day = today(); if (d.tab === "calendar" && !same) { S.day = today(); S.month = monthOf(S.day); }
     render(); topOf();
   },
   back() { if (history.state && history.state.leaf) history.back(); else { S.leaf = null; render(); topOf(); } },
   day(d) { S.day = d.day; if (S.tab === "calendar") S.month = monthOf(d.day); render(); },
-  mode(d) { S.mode = d.v; if (d.v === "month") S.month = monthOf(S.day); render(); },
+  mode(d) { S.mode = d.v; if (d.v !== "week") S.month = monthOf(S.day); render(); },
+  span(d) { S.span = d.v; S.month = monthOf(S.day); render(); },
+  "back-to"(d) { S.tab = "calendar"; S.mode = "back"; S.span = "week"; S.day = d.day; S.month = monthOf(d.day); render(); topOf(); },
+  reflect() { jrFor(today()); }, "jr-day"(d) { jrFor(d.day); },
   move(d) {
-    if (S.mode === "week") { S.day = addDays(S.day, 7 * d.n); S.month = monthOf(S.day); }
+    if (S.mode === "week" || (S.mode === "back" && S.span === "week")) { S.day = addDays(S.day, 7 * d.n); S.month = monthOf(S.day); }
     else { S.month = shiftMonth(S.month, +d.n); S.day = S.month === monthOf(today()) ? today() : `${S.month}-01`; }
     render();
   },
@@ -319,10 +326,11 @@ const ACT = {
     if (d.id.startsWith("tally.")) {   // marks it off here; Tally keeps its own record
       const t = tallyTasks().find((x) => x.id === d.id), id = "paid." + d.id.slice(6); if (!t) return;
       if (t.paid) return toast("Tally already has this as paid.");
-      if (get(id)) remove(id); else { S.popped = t.id + d.day; put("paid", id, { made: Date.now() }); } return;
+      if (get(id)) remove(id); else { S.popped = t.id + d.day; put("paid", id, { made: Date.now() }); toast(cheer(tasks(), t, d.day, today())); } return;
     }
     const t = get(d.id); if (!t) return; const was = isDone(t, d.day); if (!was) S.popped = t.id + d.day;
     if (t.repeat) { const on = { ...(t.doneOn || {}) }; if (was) delete on[d.day]; else on[d.day] = true; patch(t.id, { doneOn: on }); } else patch(t.id, { done: !was });
+    if (!was) toast(cheer(tasks(), get(t.id), d.day, today()));
   },
   new() {
     if (S.tab === "journal" && isOpen()) return jrStart(today());
@@ -331,7 +339,7 @@ const ACT = {
     if (S.tab === "pages" && S.leaf === "leaf.bills") return ACT["bill-new"]();
     sheet("task", { f: blank() });
   },
-  "new-on"(d) { sheet("task", { f: blank({ date: d.day }) }); },
+  "new-on"(d) { sheet("task", { f: blank({ date: d.day, time: d.time ? +d.time : null }) }); },
   "bill-new"() { sheet("task", { f: blank({ cat: "bill", repeat: "monthly", date: S.pmonth === monthOf(today()) ? today() : `${S.pmonth}-01` }) }); },
   edit(d) { if (d.id.startsWith("tally.")) return sheet("owed", { id: d.id }); const t = get(d.id); if (t) sheet("task", { id: t.id, day: d.day, wasRepeat: !!t.repeat, f: blank(t) }); },
   "edit-idea"(d) { const t = get(d.id); if (t) sheet("idea", { id: t.id, f: { title: t.title, notes: t.notes || "" } }); },
@@ -427,7 +435,7 @@ const ACT = {
     if (items.get(id)) { remove(id); toast("Page deleted", () => { jr.pages.set(id, kept); restore(id); tidy(id, photosOf(kept)).catch(() => {}); render(); }); } else render();
   },
   async "code-copy"() { try { await navigator.clipboard.writeText(jr.code); toast("Copied"); } catch (e) { toast("Couldn’t copy. Write it down instead."); } },
-  "code-done"() { const l = jr.codeFor; jr.code = ""; if (l) patch(l, { saved: true }); render(); },
+  "code-done"() { const l = jr.codeFor; jr.code = ""; if (l) patch(l, { saved: true }); jrWant(); },
   repass() { S.sheet.pass = !S.sheet.pass; S.sheet.perr = ""; drawSheet(); },
 
   theme(d) { setPrefs({ theme: d.v }); applyTheme(); }, night(d) { setPrefs({ night: d.v }); applyTheme(); render(); },
@@ -510,7 +518,7 @@ const FORM = {
       }
       if (isOpen()) { ui.stay = stay; saveUi(); const pw = $("#pw"); if (pw) pw.value = ""; } else jr.err = "That doesn’t open it. Check the passphrase and try again.";
     });
-    if (isOpen()) { await readPages(); render(); } else { const pw = $("#pw"); if (pw) pw.select(); }
+    if (isOpen()) { await readPages(); if (!jr.code) jrWant(); else render(); } else { const pw = $("#pw"); if (pw) pw.select(); }
   },
   async repass(form) {
     const x = S.sheet, now = form.elements.o1.value, next = form.elements.n1.value; x.perr = "";

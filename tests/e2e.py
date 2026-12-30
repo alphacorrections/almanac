@@ -85,7 +85,7 @@ AUDIT = """() => {
     const small = Math.min(r.width, r.height) < 43.5 && !(el.type === 'checkbox' && el.closest('.check'));
     if (small) out.push('small tap target: ' + name + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
   }
-  if (lay === 'two') for (const el of document.querySelectorAll('.ttl, .bubble, .todo, .card, .box, .leafpage, .quick, .wkday, .jarcard, .job')) {
+  if (lay === 'two') for (const el of document.querySelectorAll('.ttl, .bubble, .todo, .card, .box, .leafpage, .quick, .jarcard, .job')) {
     const r = el.getBoundingClientRect(); if (r.width && r.left < w / 2 - 6 && r.right > w / 2 + 6) out.push('block across the fold: ' + el.className);
   }
   return out;
@@ -130,7 +130,7 @@ def local(b, store):
     ok(p.get_attribute(".todo .tick", "aria-checked") == "true" and p.query_selector(".todo .got .stk") is not None, "ticking a to-do earns a sticker")
     ok(text(p, ".count") == "All done.", "the count reads All done", text(p, ".count"))
     p.click('.day[data-day="2026-12-30"]')
-    ok(text(p, "h1") == "Tomorrow" and "Laundry" in text(p, ".todo") and "4:00 PM" in text(p, ".todo .when"), "tomorrow shows the laundry at 4:00 PM", text(p, ".todo"))
+    ok(text(p, "h1") == "Tomorrow" and "Laundry" in text(p, ".todo") and "4:00 PM" in text(p, ".todo .at"), "tomorrow shows the laundry at 4:00 PM", text(p, ".todo"))
     tab(p, "today")
     quick(p, "task", "Phone bill $45 on the 5th every month")
     ok(toast(p, "Added for Tue, Jan 5"), "a bill is understood: amount, day, every month", text(p, "#toast"))
@@ -345,12 +345,10 @@ def local(b, store):
     ok(text(p, "h1") == "January" and "bill" in (p.get_attribute('.sq[data-day="2027-01-05"]', "aria-label") or ""), "January shows the phone bill on the 5th")
     p.click("[data-act=move][data-n='-1']")
     p.click("[data-act=mode][data-v=week]")
-    ok(len(p.query_selector_all(".wkday")) == 7, "the week view shows seven days")
-    p.click('.wkday[data-key="w2026-12-31"] [data-act=new-on]')
-    p.fill("#f-title", "Dentist")
-    p.fill("#f-time", "09:30")
-    save(p)
-    ok(see(p, '.wkday[data-key="w2026-12-31"]', "Dentist"), "a to-do can be added straight onto a day of the week")
+    ok(len(p.query_selector_all(".wkcol")) == 7, "the week view shows seven days")
+    p.click('.wkcol[data-day="2026-12-31"]')
+    quick(p, "task", "Dentist at 9:30am")
+    ok(see(p, ".flow", "Dentist") and p.query_selector('.wkcol[data-day="2026-12-31"] .wb') is not None, "a to-do can be added straight onto a day of the week")
     audit(p, "closed Duo, week")
     snap(p, "22-week")
     p.click("[data-act=mode][data-v=month]")

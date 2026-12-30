@@ -89,7 +89,7 @@ def paige(b, store):
     p.click(".offers [data-act=pg-all]")
     ok(toast(p, "5 changes made") and len(p.query_selector_all(".offer.did")) == 5, "Do all makes all five")
     close(p)
-    rows = [text(p, f".todos .todo:nth-child({i})") for i in (1, 2, 3)]
+    rows = [r for r in p.eval_on_selector_all(".todos .blk", "(a) => a.map((e) => e.innerText)") if "PM" in r]
     ok("5:30 PM" in rows[0] and "Laundry" in rows[0] and "Fold laundry" in rows[1] and "6:30 PM" in rows[1], "the plan now shows the move and the new to-do", str(rows))
     ok(see(p, ".mk[data-id='leaf.sleep']", "Sleep") and "7.5" in (p.get_attribute(".mk[data-id='leaf.sleep']", "aria-label") or ""), "sleep is colored in", p.get_attribute(".mk[data-id='leaf.sleep']", "aria-label"))
     ok(see(p, ".page", "<img src=x onerror=alert(1)>"), "the idea is saved as plain words")
@@ -519,6 +519,139 @@ def spotter(b, store):
     p.context.close()
 
 
+def busy(store, email):
+    """A lived-in planner: a full Tuesday, a week around it, and two weeks of ticks behind it."""
+    import uuid
+    from datetime import date, timedelta
+    uid, mine = str(uuid.uuid5(uuid.NAMESPACE_DNS, email)), {}
+    d = lambda n: (date(2026, 12, 29) + timedelta(days=n)).isoformat()
+    on = lambda *n: {d(k): True for k in n}
+    rows = [
+        dict(title="Wake up", date=d(-20), time=450, dur=None, cat="care", repeat="daily", doneOn=on(0, -1, -2, -3, -5, -6, -8, -9)),
+        dict(title="Coffee and journal", date=d(-20), time=465, dur=30, cat="care", repeat="daily", doneOn=on(0, -1, -2, -4, -5, -9)),
+        dict(title="Upper A at the gym", date=d(0), time=510, dur=75, cat="care", done=True),
+        dict(title="Work shift", date=d(0), time=600, dur=180, cat="work", done=True),
+        dict(title="Call with the landlord", date=d(0), time=750, dur=15, cat="event", done=True),
+        dict(title="Prepare presentation", date=d(0), time=840, dur=60, cat="work"),
+        dict(title="Groceries", date=d(0), time=990, dur=45, cat="chore"),
+        dict(title="Dinner with Sam", date=d(0), time=1110, dur=90, cat="event"),
+        dict(title="Phone bill", date=d(0), time=None, cat="bill", amount=45),
+        dict(title="Order cat food", date=d(0), time=None, cat="chore"),
+        dict(title="Stretch", date=d(-20), time=1290, dur=15, cat="care", repeat="daily", doneOn=on(-1, -2, -8)),
+        dict(title="Laundry", date=d(-1), time=960, dur=60, cat="chore", done=True), dict(title="Dentist", date=d(1), time=570, dur=60, cat="event"),
+        dict(title="Legs at the gym", date=d(1), time=1020, dur=75, cat="care"), dict(title="Rent", date=d(2), time=None, cat="bill", amount=1200),
+        dict(title="Movie night", date=d(2), time=1200, dur=120, cat="event"), dict(title="Clean the kitchen", date=d(3), time=600, dur=60, cat="chore"),
+        dict(title="Vet for Miso", date=d(4), time=660, dur=45, cat="event"), dict(title="Flight home", date=d(5), time=780, dur=180, cat="event"),
+        dict(title="Meal prep", date=d(-2), time=1020, dur=90, cat="chore", done=True), dict(title="Read a chapter", date=d(-3), time=1260, dur=30, cat="goal", done=True),
+        dict(title="Write the cover letter", date=d(-5), time=600, dur=60, cat="work", done=True), dict(title="Vacuum", date=d(-6), time=None, cat="chore", done=True),
+        dict(title="Work shift", date=d(-4), time=540, dur=300, cat="work", done=True), dict(title="Call mom", date=d(-4), time=1080, dur=20, cat="care", done=True)]
+    for i, r in enumerate(rows):
+        mine[f"seed{i}"] = {"id": f"seed{i}", "kind": "task", "data": {"notes": "", "made": 1798500000000 + i, **r}, "deleted": False, "edited_at": store.now(), "synced_at": store.now()}
+    for t, k, log in (("leaf.mood", 0, {-1: "happy", -2: "calm", -5: "happy"}), ("leaf.water", 1, {-1: 6, -2: 8, -4: 5, -6: 7})):
+        base = {"leaf.mood": dict(type="mood", name="Mood"), "leaf.water": dict(type="count", color="sky", name="Water", unit="glasses", step=1, goal=8)}[t]
+        mine[t] = {"id": t, "kind": "leaf", "data": {"what": "tracker", "order": k, "made": k, **base}, "deleted": False, "edited_at": store.now(), "synced_at": store.now()}
+        for n, v in log.items():
+            mine[f"log.{t}.{d(n)}"] = {"id": f"log.{t}.{d(n)}", "kind": "log", "data": {"leaf": t, "day": d(n), "v": v}, "deleted": False, "edited_at": store.now(), "synced_at": store.now()}
+    store.rows[uid] = mine
+    return email
+
+
+def flow(b, store):
+    me = busy(store, "flow@example.com")
+    p = start(b, email=me)
+    see(p, ".flow", "Prepare presentation")
+    names = p.eval_on_selector_all(".flow .blk .txt b", "(a) => a.map((e) => e.textContent)")
+    ok(names[:2] == ["Phone bill", "Order cat food"] and names[2:] == ["Wake up", "Coffee and journal", "Upper A at the gym", "Work shift", "Call with the landlord", "Prepare presentation", "Groceries", "Dinner with Sam", "Stretch"], "the day runs top to bottom, untimed things first", str(names))
+    h = p.eval_on_selector_all(".flow .shape", "(a) => a.map((e) => Math.round(e.getBoundingClientRect().height))")
+    ok(h[2] == 48 and h[5] > h[4] > h[3] > h[2], "longer things are taller", str(h))
+    ok("30 min left" in text(p, ".blk.now") and p.locator(".blk.now").count() == 1, "the one happening now says how long is left", text(p, ".blk.now"))
+    ok("Overlaps Work shift" in p.locator(".blk", has_text="landlord").inner_text(), "an overlap is pointed out")
+    ok(p.locator(".free").count() == 3, "free time still ahead is shown", str(p.locator(".free").count()))
+    audit(p, "a full day")
+    snap(p, "60-flow-today")
+    p.locator(".flow").scroll_into_view_if_needed()
+    p.evaluate("scrollTo(0, 330)")
+    snap(p, "61-flow-today-down")
+    p.locator(".free").first.click()
+    ok(p.input_value("#f-time") == "15:00", "tapping free time starts a to-do at that time", p.input_value("#f-time"))
+    close(p)
+    p.locator(".blk", has_text="Order cat food").locator(".tick").click()
+    ok(see(p, "#toast", "things done today"), "finishing something says what's true so far", text(p, "#toast"))
+    snap(p, "62-cheer")
+    p.locator(".blk", has_text="Stretch").locator(".tick").click()
+    ok(see(p, "#toast", "Stretch, 3 times in the last 7 days"), "a repeat says how often lately", text(p, "#toast"))
+    p.locator(".blk", has_text="Stretch").locator(".tick").click()
+    p.wait_for_function("!document.querySelector('#toast').textContent", timeout=9000)
+    tab(p, "calendar")
+    p.click("[data-act=mode][data-v=week]")
+    ok(p.locator(".wkcol").count() == 7 and p.locator(".wknow").count() == 1, "the week sits side by side, with now marked")
+    audit(p, "a full week")
+    snap(p, "63-flow-week")
+    p.click('.wkcol[data-day="2026-12-30"]')
+    ok(see(p, ".dayof", "Dentist") and see(p, ".dayof", "Legs at the gym"), "tapping a day opens it underneath")
+    p.evaluate("scrollTo(0, 560)")
+    snap(p, "64-flow-week-day")
+    p.click("[data-act=mode][data-v=back]")
+    p.click("[data-act=move][data-n='-1']")
+    ok(see(p, ".won", "You finished") and text(p, "h1") == "Last week", "look back opens on what was done", text(p, ".won"))
+    page = text(p, ".page")
+    ok("Coffee and journal" in page and "days" in page and "missed" not in page.lower() and " of 7" not in page, "it shows what was kept up, never what was missed")
+    audit(p, "look back, a week")
+    snap(p, "65-back-week")
+    p.click("[data-act=span][data-v=month]")
+    ok(see(p, "h1", "December") and p.locator(".heap .stk").count() > 20, "a month is a pile of stickers", str(p.locator(".heap .stk").count()))
+    audit(p, "look back, a month")
+    snap(p, "66-back-month")
+    p.click("[data-act=reflect]")
+    ok(see(p, "h1", "Journal"), "writing about it goes to the journal")
+    make_journal(p)
+    ok(p.query_selector(".leafpage") is not None, "and opens today's page once the journal is ready", text(p, ".page")[:120])
+    p.fill(".write", "A full day, and I got through it.")
+    p.wait_for_function("document.querySelector('#jr-state').textContent === 'Saved'")
+    tab(p, "today")
+    ok(see(p, ".stop.written", "Your page for today"), "the day's timeline ends with its journal page")
+    p.locator(".stop").scroll_into_view_if_needed()
+    p.evaluate("scrollBy(0, 120)")
+    p.wait_for_timeout(200)
+    snap(p, "70-day-end")
+    audit(p, "a day with its page")
+    p.click('.day[data-day="2026-12-30"]')
+    ok(p.query_selector(".stop") is None, "a day that hasn't happened doesn't ask how it was")
+    p.click('.day[data-day="2026-12-28"]')
+    p.click(".stop .open")
+    ok(see(p, ".leafpage h2", "Monday, December 28"), "yesterday's stop opens yesterday's page")
+    p.context.close()
+    for size in ("open", "side", "fold-safari", "iphone"):
+        q = start(b, size, email=me)
+        see(q, ".flow", "Groceries")
+        audit(q, f"{size}, a full day")
+        snap(q, f"67-{size}-day", size)
+        tab(q, "calendar")
+        q.click("[data-act=mode][data-v=week]")
+        audit(q, f"{size}, a full week")
+        snap(q, f"67-{size}-week", size)
+        q.click("[data-act=mode][data-v=back]")
+        q.click("[data-act=move][data-n='-1']")
+        audit(q, f"{size}, look back")
+        snap(q, f"67-{size}-back", size)
+        q.context.close()
+    q = start(b, email=me, at="2026-12-28T09:00:00-05:00")
+    ok(see(q, ".bubble", "last week. Want to look back"), "Monday offers a look back at the week", text(q, ".bubble"))
+    q.click("[data-act=back-to]")
+    ok(see(q, "h1", "Last week"), "and opens it")
+    q.context.close()
+    q = start(b, email=me, at=NIGHT)
+    low = q.evaluate(CONTRAST, [".at b", ".at small", ".blk .txt b", ".blk small", ".free .sub"])
+    ok(not low, "night: the timeline is readable", str(low))
+    snap(q, "68-night-day")
+    tab(q, "calendar")
+    q.click("[data-act=mode][data-v=week]")
+    low = q.evaluate(CONTRAST, [".wb", ".wkany i", ".wkhead small"])
+    ok(not low, "night: the week is readable", str(low))
+    snap(q, "69-night-week")
+    q.context.close()
+
+
 def night(b, store):
     """After sunset the app turns navy. The new screens have to stay readable there too."""
     p = start(b, email="scrap@example.com", at=NIGHT)
@@ -572,7 +705,7 @@ def wait_plan(p, store, uid, good, ms=12000):
 
 def main(b, store):
     which = [a for a in sys.argv[1:] if a != "shots"]
-    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links), ("spotter", spotter)):
+    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links), ("spotter", spotter), ("flow", flow)):
         if not which or name in which:
             fn(b, store)
     print(f"\npassed {e2e.passed}, failed {len(e2e.failed)}")

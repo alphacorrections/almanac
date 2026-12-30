@@ -3,21 +3,28 @@ import { catOf, comingUp, dayTasks, isDone, lateToday, leftOver } from "../plan.
 import { all, ui } from "../store.js";
 import { moon, night } from "../theme.js";
 import { S, btn, bubble, empty, esc, money, quick, title, tools } from "../ui.js";
-import { ideaRow, leaves, spotterDay, tasks, todo, trackRow } from "./parts.js";
+import { iconOf, pickFew } from "../flow.js";
+import { lay } from "../layout.js";
+import { finished } from "../lookback.js";
+import { ic } from "../icons.js";
+import { dayFlow, ideaRow, leaves, spotterDay, tasks, trackRow } from "./parts.js";
 
 function catchup(list) {
   const t = today(); if (S.day !== t) return "";
   const hid = ui.hide && ui.hide.day === t ? ui.hide : {}, old = leftOver(list, t), late = lateToday(list, t, nowMin());
   if (old.length && !hid.old) return bubble(old.length === 1 ? `<b>${esc(old[0].title)}</b> is left over from ${midSentence(old[0].date)}. Bring it to today?` : `${old.length} things are left over from earlier. Bring them to today?`, btn("bring", old.length === 1 ? "Bring it" : "Bring them") + btn("hide", "Not now", "line", { k: "old" }), "Catch up");
   if (late.length && !hid.late) return bubble(late.length === 1 ? `<b>${esc(late[0].title)}</b> slipped past. Want me to fit it in from now?` : `${late.length} things slipped past. Want me to fit them in from now?`, btn("shift", "Shift it") + btn("hide", "Not now", "line", { k: "late" }), "Catch up");
+  // Sunday evening or Monday: the week that just finished, if there's anything in it.
+  const sun = (toDate(t).getDay() === 0 && nowMin() >= 1020) || toDate(t).getDay() === 1, mon = monday(addDays(t, -1));
+  if (sun && !hid.back) { const n = finished(list, Array.from({ length: 7 }, (_, i) => addDays(mon, i))).length; if (n) return bubble(`You finished ${n} ${n === 1 ? "thing" : "things"} ${toDate(t).getDay() === 1 ? "last" : "this"} week. Want to look back at it?`, btn("back-to", "Look back", "", { day: mon }) + btn("hide", "Not now", "line", { k: "back" }), "Look back"); }
   return "";
 }
 
-export function week(day) {
+export function week(day, list = tasks()) {
   const mon = monday(day);
   return `<nav class="week" aria-label="Week">${Array.from({ length: 7 }, (_, i) => {
-    const x = addDays(mon, i);
-    return `<button type="button" class="day${x === today() ? " today" : ""}" data-act="day" data-day="${x}" aria-pressed="${x === day}" aria-label="${fmtDay(x, { weekday: "long", month: "long", day: "numeric" })}"><span>${fmtDay(x, { weekday: "narrow" })}</span><b>${toDate(x).getDate()}</b></button>`;
+    const x = addDays(mon, i), mine = dayTasks(list, x), left = mine.filter((t) => !isDone(t, x)).length;
+    return `<button type="button" class="day${x === today() ? " today" : ""}" data-act="day" data-day="${x}" aria-pressed="${x === day}" aria-label="${fmtDay(x, { weekday: "long", month: "long", day: "numeric" })}${mine.length ? `, ${mine.length - left} of ${mine.length} done` : ""}"><span>${fmtDay(x, { weekday: "narrow" })}</span><b>${toDate(x).getDate()}</b><span class="minis" aria-hidden="true">${pickFew(mine, lay === "two" ? 3 : 4).map((t) => `<i class="${isDone(t, x) ? "done" : ""}" style="--c:var(--${catOf(t).c})">${ic(iconOf(t), 11, 2.6)}</i>`).join("")}</span></button>`;
   }).join("")}</nav>`;
 }
 
@@ -31,8 +38,8 @@ export function todayView() {
   const ideas = [...all("idea")].reverse(), fresh = !ui.welcomed && !leaves().length && !list.length;
   const welcome = fresh ? bubble("Hi, I’m pAIge. Add something for today, or pick the pages you want in here: trackers, lists, bills and more.", btn("gallery", "Pick your pages") + btn("welcomed", "Later", "line"), "Welcome") : "";
   return {
-    head: `<header class="top">${title(dayName(d), `${fmtDay(d, { weekday: "long", month: "long", day: "numeric" })}${night && d === t ? `<span class="moon">, ${moon().toLowerCase()}</span>` : ""}`)}${tools()}</header>${week(d)}${quick("task", `Add something for ${midSentence(d)}`, "Add a to-do")}`,
-    left: `${welcome}${catchup(list)}<section class="group">${mine.length ? `<div class="todos">${mine.map((x) => todo(x, d)).join("")}</div><p class="sub count">${done === mine.length ? "All done." : `${done} of ${mine.length} done.`}</p>` : fresh ? "" : empty("Nothing planned. Try typing “Laundry tomorrow at 4pm”.")}</section>`,
+    head: `<header class="top">${title(dayName(d), `${fmtDay(d, { weekday: "long", month: "long", day: "numeric" })}${night && d === t ? `<span class="moon">, ${moon().toLowerCase()}</span>` : ""}`)}${tools()}</header>${week(d, list)}${quick("task", `Add something for ${midSentence(d)}`, "Add a to-do")}`,
+    left: `${welcome}${catchup(list)}<section class="group">${mine.length ? `${dayFlow(list, d)}<p class="sub count">${done === mine.length ? `All ${done > 1 ? done + " " : ""}done.` : done ? `${done} done, ${mine.length - done} to go.` : `${mine.length} planned.`}</p>` : fresh ? "" : empty("Nothing planned. Try typing “Laundry tomorrow at 4pm”.") + dayFlow(list, d)}</section>`,
     right: `${trackRow(d)}${spotterDay(d)}${d === t ? comingUpList(list) : ""}${ideas.length ? `<section class="group"><h2>On my mind</h2><div class="todos">${ideas.slice(0, 4).map(ideaRow).join("")}</div>${ideas.length > 4 ? btn("leaf", `See all ${ideas.length}`, "quiet", { id: "ideas" }) : ""}</section>` : ""}`,
   };
 }

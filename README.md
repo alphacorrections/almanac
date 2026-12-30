@@ -49,6 +49,13 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - The Tally link: Tally's Settings makes a code, and Almanac's Settings takes it. Tally's `almanac` function answers
   with the name, date and amount of each bill and card payment due, and nothing else. The dates are kept on the phone,
   not in Almanac's database. Ticking one off here doesn't tell Tally.
+- `src/flow.js` lays out a day (blocks as long as the thing takes, free time between, now) and the side-by-side week.
+- `src/lookback.js` is the look back and the words said when something gets finished. What it's built on:
+  - True, specific feedback helps motivation; prizes for finishing can hurt it (Deci, Koestner and Ryan 1999). So: no points, no badges.
+  - Seeing progress written down helps people reach goals (Harkin et al. 2016). So: a sticker per finished thing, and a week and month to look at.
+  - A broken streak makes people quit (Silverman and Barasch 2023). So: it counts days done, never days missed, and notices coming back.
+  - "I'm wonderful" lines can make people with low self-esteem feel worse (Wood et al. 2009). So: it only says what happened.
+  Any new wording should keep to those.
 - The Spotter link works the same way (Spotter's Settings, Almanac). `src/spotter.js` shows finished workouts and Oura
   nights, and colors in Gym and Sleep. A day logged by hand wins. Oura's API terms don't allow its data to go to an AI
   model, so nothing from the ring is ever put in what pAIge is sent; the browser tests check that.

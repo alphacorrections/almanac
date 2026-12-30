@@ -5,7 +5,7 @@ import { ic, paige } from "./icons.js";
 export const $ = (s, r = document) => r.querySelector(s);
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const S = {
-  tab: "today", day: today(), seen: today(), month: today().slice(0, 7), mode: "month",
+  tab: "today", day: today(), seen: today(), month: today().slice(0, 7), mode: "month", span: "week",
   leaf: null, pick: today(), pmonth: today().slice(0, 7), show: "all",
   sheet: null, drafts: {}, popped: "", update: "",
   jr: { keys: {}, pages: new Map(), open: null, code: "", err: "", busy: false, state: "",
