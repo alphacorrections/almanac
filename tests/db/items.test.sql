@@ -10,6 +10,9 @@ insert into public.items (id, kind, data, edited_at) values ('t1', 'task', '{"ti
 select pg_temp.ok((select count(*) = 1 from public.items), 'A sees own row');
 select pg_temp.ok(pg_temp.denied($q$insert into public.items (user_id, id, kind, edited_at) values ('00000000-0000-0000-0000-00000000000b','x','task',now())$q$), 'A cannot add a row for B');
 select pg_temp.ok(pg_temp.denied('delete from public.items'), 'nobody hard-deletes');
+insert into public.items (id, kind, data, edited_at) values ('log.leaf.mood.2026-12-29', 'log', '{"v":"happy"}', now()), ('lock.1', 'lock', '{}', now());
+select pg_temp.ok((select count(*) = 3 from public.items), 'new kinds of things are allowed');
+select pg_temp.ok(pg_temp.denied($q$insert into public.items (id, kind, edited_at) values ('x1', 'Not A Kind', now())$q$), 'a kind must be a short lowercase word');
 -- upsert, as the app sends it: older edit loses, newer edit wins
 insert into public.items (id, kind, data, edited_at) values ('t1','task','{"title":"old"}', now() - interval '1 day') on conflict (user_id, id) do update set data = excluded.data, edited_at = excluded.edited_at;
 select pg_temp.ok((select data->>'title' = 'A' from public.items where id='t1'), 'older edit ignored');

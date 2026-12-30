@@ -1,0 +1,11 @@
+Fonts bundled with Almanac, both under the SIL Open Font License 1.1 (https://openfontlicense.org).
+
+caveat-brush.woff2: Caveat Brush
+Copyright 2015 Google Inc. All Rights Reserved.
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+
+shantell-sans.woff2: Shantell Sans
+Copyright 2022 The Shantell Sans Project Authors (https://github.com/arrowtype/shantell-sans)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
