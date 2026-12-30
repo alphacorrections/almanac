@@ -4,8 +4,9 @@ import { songsIn } from "../song.js";
 import { CATS, COLORNAMES, REPEATS, colorOf, dayTasks, durOf, fallsOn, isDone, lateToday } from "../plan.js";
 import { ICONS, iconOf } from "../flow.js";
 import { all, get, logsOf, prefs, ui } from "../store.js";
-import { COLORS, KINDS, PRESETS, mark } from "../trackers.js";
-import { cat, cup, doodle, jar, leaf, moonMark, puff, scrap, square } from "../draw.js";
+import { COLORS, KINDS, PRESETS, mark, ownLook } from "../trackers.js";
+import { FOLKS, MOODS, cat, cup, doodle, jar, leaf, moonMark, puff, scrap, square } from "../draw.js";
+import { STAMP_SETS, isStamp, stamp, stampName } from "../stamps.js";
 import { ic, paige as face } from "../icons.js";
 import { THEMES, sun } from "../theme.js";
 import { CLOUD } from "../cloud.js";
@@ -25,6 +26,7 @@ import { isOpen, locks } from "./journal.js";
 const bar = (name, done) => `<div class="between bar"><h2>${name}</h2>${done ? btn("close", "Done") : round("close", "x", "Close")}</div>`;
 const f = (id, label, x, k, more = "") => field(id, label, `<input id="${id}" name="${k}" value="${esc(x.f[k] ?? "")}" autocomplete="off" ${more}>`);
 const DURS = [5, 15, 30, 45, 60, 90, 120, 240];
+const sampleOne = (L) => mark({ ...L, strung: false }, { sleep: 8, count: (L.goal || 8) * 0.7, scale: 4, note: "x", yes: true }[L.type], `${monthOf(today())}-01`, 0);
 const swatch = (x) => `<div class="field"><p class="lab">Color</p><div class="chips">${COLORS.map((c) => `<button type="button" class="ink-dot" data-act="f" data-k="color" data-v="${c}" aria-pressed="${x.f.color === c}" aria-label="${c}" style="--c:var(--${c})"></button>`).join("")}</div></div>`;
 
 /** What a to-do looks like on the page: a drawing and a marker color, picked for it unless someone changes them. */
@@ -32,6 +34,18 @@ const lookPart = (x) => { const v = x.f, col = colorOf(v), t = { ...v, title: v.
   return `<div class="field lookpart" style="--c:var(--${col})"><p class="lab">Look</p><button type="button" class="lookbtn" data-act="look" aria-expanded="${!!x.look}"><span class="shape" style="--h:48px" aria-hidden="true">${ic(iconOf(t), 22)}</span><span>${x.look ? "Done picking" : "Change the icon or color"}</span></button>
     ${x.look ? `<div class="picks" role="group" aria-label="Icon"><button type="button" class="auto" data-act="f" data-k="icon" data-v="" aria-pressed="${!v.icon}">Auto</button>${ICONS.map((n) => `<button type="button" data-act="f" data-k="icon" data-v="${n}" aria-pressed="${v.icon === n}" aria-label="${n}">${ic(n, 22)}</button>`).join("")}</div>
     <div class="picks" role="group" aria-label="Color"><button type="button" class="auto" data-act="f" data-k="color" data-v="" aria-pressed="${!v.color}">Auto</button>${COLORNAMES.map((c) => `<button type="button" class="ink-dot" data-act="f" data-k="color" data-v="${c}" aria-pressed="${v.color === c}" aria-label="${c}" style="--c:var(--${c})"></button>`).join("")}</div>` : ""}</div>`; };
+/** Sets of drawings to pick from. x.f.icon is the pick, x.set the set on screen. first is what "nothing picked" looks like. */
+const setOf = (icon) => { const i = STAMP_SETS.findIndex(([id, , list]) => icon === `mix:${id}` || list.includes(icon)); return i < 0 ? 0 : i; };
+export function stampPicks(x, first, firstName, week) {
+  const v = x.f, at = x.set ?? setOf(v.icon), [id, name, list] = STAMP_SETS[at], mix = `mix:${id}`, one = (k, art, label, cls = "") => `<button type="button" class="stampv ${cls}" data-act="f" data-k="icon" data-v="${k}" data-key="s${k || "own"}" aria-pressed="${(v.icon || "") === k}" aria-label="${esc(label)}">${art}</button>`;
+  return `${week ? `<div class="strip preview" aria-hidden="true">${week}</div>` : ""}
+    <div class="swipe" role="group" aria-label="Kinds of drawings">${STAMP_SETS.map(([, n], i) => chip("stamp-set", n, i === at, { v: i }, "plain")).join("")}</div>
+    <div class="stamps" role="group" aria-label="Drawing">${one("", `${first}<span>${firstName}</span>`, firstName, "wide")}${one(mix, `<span class="four">${[0, 1, 2, 3].map((i) => stamp(mix, 1, { i: i * 2 })).join("")}</span><span>One of each</span>`, `${name}, one of each`, "wide")}${list.map((k) => one(k, stamp(k, 1, { tint: v.tint }), stampName(k))).join("")}</div>`;
+}
+const tintPart = (x) => `<div class="field"><p class="lab">Main color</p><div class="picks" role="group" aria-label="Main color"><button type="button" class="auto" data-act="f" data-k="tint" data-v="" aria-pressed="${!x.f.tint}">Own</button>${COLORS.map((c) => `<button type="button" class="ink-dot" data-act="f" data-k="tint" data-v="${c}" aria-pressed="${x.f.tint === c}" aria-label="${c}" style="--c:var(--${c})"></button>`).join("")}</div></div>`;
+/** Seven days as they'd look, some colored in and some not. */
+const sample = (L) => { const mon = `${monthOf(today())}-`, vals = { mood: ["happy", "calm", "", "tired", "excited", "", "soso"], sleep: [8, 6.5, null, 9.5, 7, null, 4.5], count: [1, 0.6, null, 0.3, 1, null, 0.8].map((n) => n && n * (L.goal || 8)), scale: [5, 3, null, 4, 1, null, 2], note: ["x", "x", null, "x", "x", null, "x"], yes: [true, true, null, true, true, null, true] }[L.type]; return vals.map((n, i) => mark(L, n, mon + String(i + 1).padStart(2, "0"), i)).join(""); };
+
 /** "Right after": something else on the same day, or a cue in their own words. Only for things without a time. */
 const afterPart = (x) => { const v = x.f, day = x.day || v.date, own = v.afterId === "~" || (!v.afterId && v.after), list = dayTasks(tasks(), day).concat(v.repeat ? tasks().filter((t) => t.repeat && !fallsOn(t, day)) : []).filter((t) => !t.tally && t.cat !== "bill" && t.id !== x.id && t.afterId !== x.id), seen = new Set();
   const opts = list.filter((t) => { const k = t.origin || t.id; return k !== x.id && !seen.has(k) && seen.add(k); }), pick = own ? "~" : v.afterId || "";
@@ -77,10 +91,11 @@ export const SHEETS = {
   gallery(x) {
     const on = (id) => { const l = get(id); return !!l && !l.away; }, m = +today().slice(5, 7) - 1;
     const art = (p) => (p.what === "list" ? (p.style === "popcorn" ? `<svg class="dr on" viewBox="0 0 102 70" style="--c:var(--butter)"><path class="m" d="M14 58C3 58 1 45 9 39C2 28 11 17 22 20C25 7 43 3 51 12C61 2 80 6 82 19C94 17 101 29 94 39C102 48 95 60 84 57C78 68 61 69 54 61C46 70 28 69 24 58z"/></svg>` : p.style === "shelf" ? BOOKS : NOTE) : p.what === "last" ? (p.miles ? CAR : HOUSE) : p.what === "bills" ? BILL : p.what === "jars" ? jar(0.6).replace("<svg ", '<svg style="--c:var(--mint)" ') : { mood: cat("happy"), sleep: moonMark(8), count: cup(0.7).replace("<svg ", `<svg style="--c:var(--${p.color || "sky"})" `), scale: square(4), note: scrap(true).replace("<svg ", '<svg style="--c:var(--lilac)" '), yes: p.look === "vine" ? leaf(true, 0).replace("<svg ", `<svg style="--c:var(--${p.color})" `) : doodle(m) }[p.type]);
-    const row = (p) => `<li data-key="g${p.id}"><span class="art" aria-hidden="true">${art(p)}</span><span class="txt"><b>${esc(p.name)}</b><small>${esc(p.blurb)}</small></span>${on(p.id) ? btn("leaf-away", "Remove", "line", { id: p.id }) : btn("leaf-add", "Add", "", { id: p.id })}</li>`;
+    const look = (p) => { const l = get(p.id); return l && l.what === "tracker" && (isStamp(l.icon) || l.who) ? (l.type === "mood" ? cat("happy", l.who) : sampleOne(l)) : art(p); };
+    const row = (p) => `<li data-key="g${p.id}"><span class="art" aria-hidden="true">${look(p)}</span><span class="txt"><b>${esc(p.name)}</b><small>${esc(p.blurb)}</small></span>${on(p.id) ? btn("leaf-away", "Remove", "line", { id: p.id }) : btn("leaf-add", "Add", "", { id: p.id })}</li>`;
     const known = new Set(PRESETS.flatMap((g) => g[2].map((p) => p.id))), own = all("leaf").filter((l) => !known.has(l.id));
     return `${bar("Pages", true)}<p class="sub">Swap these whenever you like. Removing a page keeps everything in it, so it’s all there if you add it back.</p>
-      ${own.length ? `<section class="group"><h3>Yours</h3><ul class="gal">${own.map((l) => `<li data-key="g${esc(l.id)}"><span class="art" aria-hidden="true">${l.what === "tracker" ? mark(l, l.type === "yes" ? true : l.type === "count" ? (l.goal || 1) * 0.6 : l.type === "note" ? "x" : 4, today()) : NOTE}</span><span class="txt"><b>${esc(l.name)}</b><small>${l.what === "tracker" ? KINDS[l.type] : "Your own list"}</small></span>${l.away ? btn("leaf-back", "Add", "", { id: l.id }) : btn("leaf-away", "Remove", "line", { id: l.id })}</li>`).join("")}</ul></section>` : ""}
+      ${own.length ? `<section class="group"><h3>Yours</h3><ul class="gal">${own.map((l) => `<li data-key="g${esc(l.id)}"><span class="art" aria-hidden="true">${l.what === "tracker" ? sampleOne(l) : NOTE}</span><span class="txt"><b>${esc(l.name)}</b><small>${l.what === "tracker" ? KINDS[l.type] : "Your own list"}</small></span>${l.away ? btn("leaf-back", "Add", "", { id: l.id }) : btn("leaf-away", "Remove", "line", { id: l.id })}</li>`).join("")}</ul></section>` : ""}
       ${PRESETS.map(([name, note, list]) => `<section class="group"><h3>${name}</h3><p class="sub">${note}</p><ul class="gal">${list.map(row).join("")}</ul></section>`).join("")}
       <section class="group"><h3>Make your own</h3><form data-form="own" class="stack">${f("f-name", "Name", x, "name", 'maxlength="40" required placeholder="Piano practice"')}
       <div class="field"><p class="lab">What kind</p><div class="chips">${[["yes", "Yes or no"], ["count", "A number"], ["scale", "1 to 5"], ["note", "A few words"], ["list", "A list"]].map(([k, n]) => chip("f", n, x.f.type === k, { k: "type", v: k }, "plain")).join("")}</div></div>
@@ -90,15 +105,34 @@ export const SHEETS = {
   },
   leaf(x) {
     const L = get(x.id); if (!L) return bar("Page", true);
-    const yes = L.type === "yes", count = L.type === "count";
+    const count = L.type === "count";
     return `<form data-form="leaf" class="stack">${bar("Page settings")}${f("f-name", "Name", x, "name", 'maxlength="40" required')}
       ${count ? `<div class="two">${f("f-unit", "Counting what", x, "unit", 'maxlength="20"')}${field("f-goal", "Full at", `<input id="f-goal" name="goal" data-as="num" inputmode="decimal" value="${esc(x.f.goal ?? "")}">`)}</div>` : ""}
-      ${yes ? `<div class="field"><p class="lab">Drawn as</p><div class="chips">${chip("f", "A vine", x.f.look === "vine", { k: "look", v: "vine" }, "plain")}${chip("f", "The month’s doodle", x.f.look !== "vine", { k: "look", v: "doodle" }, "plain")}</div></div>` : ""}
-      ${count || (yes && x.f.look === "vine") || L.type === "note" ? swatch(x) : ""}
+      ${L.what === "tracker" ? `<div class="field"><p class="lab">Drawings</p><button type="button" class="lookrow" data-act="leaf-art" data-id="${esc(L.id)}"><span class="strip" aria-hidden="true">${sample({ ...L, strung: false })}</span><span>Change the drawings</span></button></div>` : ""}
       <div class="btns"><button class="btn">Save</button></div></form><hr>
       <div class="btns">${btn("leaf-away", "Remove this page", "line", { id: L.id })}${x.sure ? "" : btn("leaf-sure", "Delete for good", "quiet")}</div>
       <p class="sub">${x.sure ? "" : "Removing keeps everything in it. You can add it back from Add or remove pages."}</p>
       ${x.sure ? `<div class="err"><p>This deletes ${esc(L.name)} and everything in it, on all your devices.</p><div class="btns">${btn("leaf-kill", "Delete it all", "", { id: L.id })}${btn("leaf-sure", "Keep it", "quiet")}</div></div>` : ""}`;
+  },
+  /** Which drawings a tracker uses. Nothing here touches what's been logged. */
+  art(x) {
+    const L = get(x.id); if (!L) return bar("Drawings", true);
+    const v = x.f, now = { ...L, ...v, look: v.look || L.look }, on = isStamp(v.icon), yes = L.type === "yes";
+    if (L.type === "mood") return `<form data-form="art" class="stack">${bar("Who wears your mood")}<div class="strip preview" aria-hidden="true">${sample(now)}</div>
+      <div class="stamps folks" role="group" aria-label="Who">${Object.entries(FOLKS).map(([k, [n]]) => `<button type="button" class="stampv wide" data-act="f" data-k="who" data-v="${k}" data-key="w${k}" aria-pressed="${(v.who || "cat") === k}">${cat(Object.keys(MOODS)[0], k)}<span>${n}</span></button>`).join("")}</div><p class="sub">The faces and colors for each mood stay the same, so your old days still read right.</p><div class="btns"><button class="btn">Use these</button></div></form>`;
+    return `<form data-form="art" class="stack">${bar(`Drawings for ${esc(L.name)}`)}
+      ${stampPicks(x, sampleOne({ ...now, icon: "" }), ownLook(now), sample(now))}
+      ${yes && !on ? `<div class="field"><p class="lab">Drawn as</p><div class="chips">${chip("f", "A vine", v.look === "vine", { k: "look", v: "vine" }, "plain")}${chip("f", "The month’s doodle", v.look !== "vine", { k: "look", v: "doodle" }, "plain")}</div></div>` : ""}
+      ${on && L.type !== "note" ? `<label class="check"><input type="checkbox" name="strung" data-box="1"${v.strung ? " checked" : ""}><span>Hang them on a vine, one day after the next</span></label>` : ""}
+      ${on && L.type === "sleep" ? `<label class="check"><input type="checkbox" name="grid" data-box="1"${v.grid ? " checked" : ""}><span>Use them for the month too, instead of the wheel</span></label>` : ""}
+      ${on ? (["sleep", "scale"].includes(L.type) ? `<p class="sub">Their color still shows ${L.type === "sleep" ? "how long you slept" : "how high it was, from 1 to 5"}.</p>` : tintPart(x)) : L.type === "count" || L.type === "note" || (yes && v.look === "vine") ? swatch(x) : ""}
+      <div class="btns"><button class="btn">Use these</button></div><p class="sub">Only the drawings change. Everything you’ve colored in stays.</p></form>`;
+  },
+  /** What hangs over the calendar, for one month or all of them. */
+  deco(x) {
+    const v = x.f, name = fmtDay(x.month, { month: "long" }), mo = +x.month.slice(5) - 1;
+    return `<form data-form="deco" class="stack">${bar(`Decorate ${name}`)}${stampPicks(x, doodle(mo), `${name}’s own`, [0, 1, 2, 3, 4].map((i) => (isStamp(v.icon) ? stamp(v.icon, 1, { i, tint: v.tint }) : doodle(mo))).join(""))}
+      ${isStamp(v.icon) ? tintPart(x) : ""}${seg("f-every", [["", `Only ${name}`], ["1", "Every month"]], v.every)}<div class="btns"><button class="btn">Use these</button></div></form>`;
   },
   entry(x) {
     const e = get(x.id), L = e && get(e.leaf); if (!L) return bar("Gone", true);

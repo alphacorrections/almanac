@@ -72,7 +72,7 @@ export function trackRow(day) {
   const list = leaves("tracker"); if (!list.length) return "";
   return `<section class="group"><h2>${day === today() ? "Color in today" : `Color in ${fmtDay(day, { weekday: "long" })}`}</h2><div class="marks">${list.map((L) => {
     const v = logsOf(L.id)[day], words = say(L, v), yes = L.type === "yes";
-    return `<button type="button" class="mk" data-key="mk${esc(L.id)}" data-act="${yes ? "log-yes" : "track"}" data-id="${esc(L.id)}" data-day="${day}"${yes ? ` role="checkbox" aria-checked="${!!v}"` : ""} aria-label="${esc(L.name)}${words && !yes ? ": " + esc(words) : ""}"><span class="art">${mark(L, v, day)}</span><span class="nm">${esc(L.name)}</span></button>`;
+    return `<button type="button" class="mk" data-key="mk${esc(L.id)}" data-act="${yes ? "log-yes" : "track"}" data-id="${esc(L.id)}" data-day="${day}"${yes ? ` role="checkbox" aria-checked="${!!v}"` : ""} aria-label="${esc(L.name)}${words && !yes ? ": " + esc(words) : ""}"><span class="art">${mark({ ...L, strung: false }, v, day)}</span><span class="nm">${esc(L.name)}</span></button>`;
   }).join("")}</div>${list.filter(isSong).map((L) => songCard(logsOf(L.id)[day], day, "Song of the day")).join("")}</section>`;
 }
 

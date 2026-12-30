@@ -1,4 +1,4 @@
-import { addDays, fmtTime, fromHhmm, hhmm, midSentence, monthDays, monthOf, nowMin, shiftMonth, today } from "./dates.js";
+import { addDays, fmtDay, fmtTime, fromHhmm, hhmm, midSentence, monthDays, monthOf, nowMin, shiftMonth, today } from "./dates.js";
 import { catchUp, dayTasks, isAnchor, isDone, leftOver, linkAfter, parseQuick, stepTick, stepsOf } from "./plan.js";
 import { all, disk, extra, get, items, keyRing, load, logsOf, newId, onChange, ownLogs, patch, prefs, put, remove, restore, saveUi, setPrefs, ui } from "./store.js";
 import { ic } from "./icons.js";
@@ -64,7 +64,7 @@ function grow() { for (const t of document.querySelectorAll("textarea.write, tex
 
 /* ---------- sheets ---------- */
 let opener = null;
-const NAMES = { workout: "Workout", ring: "Last night", owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", words: "Words", hard: "For a hard day", mix: "Make a playlist", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
+const NAMES = { art: "Drawings", deco: "Decorate", workout: "Workout", ring: "Last night", owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", words: "Words", hard: "For a hard day", mix: "Make a playlist", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
 function sheet(kind, x = {}) {
   if (!S.sheet) opener = document.activeElement;
   S.sheet = { kind, ...x, was: x.f && JSON.stringify(x.f) }; drawSheet(true);
@@ -74,7 +74,7 @@ function drawSheet(fresh) {
   document.body.dataset.sheet = x.kind;
   morph(el, `<div class="shade" data-act="shade" data-key="shade"></div><section class="sheet" data-key="sheet-${x.kind}" role="dialog" aria-modal="true" aria-label="${NAMES[x.kind]}" tabindex="-1">${SHEETS[x.kind](x)}</section>`);
   document.body.classList.add("held"); grow();
-  if (fresh) { const box = $(".sheet", el), first = x.f && !x.id && $("input", box); box.scrollTop = 0; (first && !["gallery", "sticker", "hard"].includes(x.kind) ? first : box).focus({ preventScroll: true }); }
+  if (fresh) { const box = $(".sheet", el), first = x.f && !x.id && $("input", box); box.scrollTop = 0; (first && !["gallery", "sticker", "hard", "art", "deco"].includes(x.kind) ? first : box).focus({ preventScroll: true }); }
 }
 function close() { S.sheet = null; drawSheet(); if (opener && opener.isConnected) opener.focus({ preventScroll: true }); opener = null; }
 function toast(text, undo) {
@@ -462,7 +462,10 @@ const ACT = {
   show(d) { S.show = d.v; render(); },
   "leaf-add"(d) { addLeaf(d.id); }, "leaf-back"(d) { patch(d.id, { away: false, order: Date.now() }); },
   "leaf-away"(d) { const L = get(d.id); patch(d.id, { away: true }); if (S.sheet && S.sheet.kind === "leaf") { close(); if (S.leaf === d.id) ACT.back(); } toast(`${L.name} is put away`, () => patch(d.id, { away: false })); },
-  "leaf-set"(d) { const L = get(d.id); sheet("leaf", { id: L.id, f: { name: L.name, unit: L.unit || "", goal: L.goal ?? "", look: L.look || "doodle", color: L.color || "" } }); },
+  "leaf-set"(d) { const L = get(d.id); sheet("leaf", { id: L.id, f: { name: L.name, unit: L.unit || "", goal: L.goal ?? "" } }); },
+  "leaf-art"(d) { const L = get(d.id); if (L) sheet("art", { id: L.id, f: L.type === "mood" ? { who: L.who || "cat" } : { icon: L.icon || "", tint: L.tint || "", strung: !!L.strung, grid: !!L.grid, look: L.look || "doodle", color: L.color || "" } }); },
+  "stamp-set"(d) { S.sheet.set = +d.v; drawSheet(); },
+  deco(d) { const p = prefs().deco || {}, now = p[d.month] || p.all || {}; sheet("deco", { month: d.month, f: { icon: now.icon || "", tint: now.tint || "", every: p[d.month] || !p.all ? "" : "1" } }); }, "f-every"(d) { S.sheet.f.every = d.v; drawSheet(); },
   "leaf-sure"() { S.sheet.sure = !S.sheet.sure; drawSheet(); },
   "leaf-kill"(d) { const L = get(d.id), gone = partsOf(d.id); gone.forEach(remove); close(); if (S.leaf === d.id) ACT.back(); toast(`Deleted ${L.name}`, () => gone.forEach(restore)); },
   entry(d) { const e = get(d.id); sheet("entry", { id: e.id, f: { title: e.title, status: e.status || 0, hearts: e.hearts || null, at: e.at || "", notes: e.notes || "" } }); },
@@ -567,7 +570,17 @@ const FORM = {
     else put("leaf", id, { ...base, what: "tracker", type: f.type, ...(f.type === "yes" ? { look: f.look, color: COLORS[leaves("tracker").length % COLORS.length] } : {}), ...(f.type === "count" ? { unit: f.unit.trim(), goal: num(f.goal), step: 1, color: "sky" } : {}) });
     Object.assign(f, { name: "", unit: "", goal: "" }); drawSheet(); const el = $("#f-name"); if (el) el.value = ""; toast(`Added ${name}`);
   },
-  leaf() { const x = S.sheet, f = x.f, L = get(x.id), name = f.name.trim(); if (!name) return; patch(x.id, { name, ...(L.type === "count" ? { unit: f.unit.trim(), goal: num(f.goal) } : {}), ...(L.type === "yes" ? { look: f.look } : {}), ...(f.color ? { color: f.color } : {}) }); close(); toast("Saved"); },
+  leaf() { const x = S.sheet, f = x.f, L = get(x.id), name = f.name.trim(); if (!name) return; patch(x.id, { name, ...(L.type === "count" ? { unit: f.unit.trim(), goal: num(f.goal) } : {}), }); close(); toast("Saved"); },
+  art() {
+    const x = S.sheet, f = x.f, L = get(x.id); if (!L) return close();
+    const was = Object.fromEntries(["who", "icon", "tint", "strung", "grid", "look", "color"].map((k) => [k, L[k]])), on = !!f.icon;
+    patch(x.id, L.type === "mood" ? { who: f.who === "cat" ? undefined : f.who } : { icon: f.icon || undefined, tint: on && f.tint ? f.tint : undefined, strung: on && f.strung ? true : undefined, grid: on && f.grid && L.type === "sleep" ? true : undefined, ...(L.type === "yes" ? { look: f.look } : {}), ...(!on && f.color ? { color: f.color } : {}) });
+    close(); toast("New drawings", () => patch(x.id, was));
+  },
+  deco() {
+    const x = S.sheet, f = x.f, was = prefs().deco || {}, pick = f.icon ? { icon: f.icon, ...(f.tint ? { tint: f.tint } : {}) } : { icon: "" }, next = f.every ? { all: pick } : { ...was, [x.month]: pick };
+    setPrefs({ deco: next }); close(); toast(f.every ? "Every month is decorated" : `${fmtDay(x.month, { month: "long" })} is decorated`, () => setPrefs({ deco: was }));
+  },
   entry() { const x = S.sheet, t = x.f.title.trim(), old = get(x.id); if (!t) return; patch(x.id, { ...x.f, title: t, doneOn: x.f.status === 2 ? old.doneOn || today() : null }); close(); toast("Saved"); },
   job() { const x = S.sheet, name = x.f.name.trim(); if (!name) return; put("job", x.id || newId(), { ...(x.id ? get(x.id) : { made: Date.now() }), leaf: x.leaf, name, months: num(x.f.months) || null, miles: num(x.f.miles) || null }); close(); toast("Saved"); },
   did() { const x = S.sheet, f = x.f, m = x.miles ? num(f.miles) : null; if (!f.day || (!f.job && m == null)) return; const old = x.id && get(x.id); put("did", x.id || newId(), { leaf: x.leaf, job: f.job || null, day: f.day, miles: m, made: old ? old.made : Date.now() }); close(); toast("Saved"); },
@@ -630,7 +643,7 @@ document.addEventListener("input", (e) => {
   if (d.step && S.sheet) { const s = (S.sheet.f.steps || []).find((q) => q.i === d.step); if (s) s.t = t.value; return; }
   if (d.wait && S.sheet) { S.sheet.keep = { ...(S.sheet.keep || {}), [d.wait]: !t.checked }; return; }
   const x = S.sheet; if (x && t.name === "email") x.email = t.value;
-  if (x && x.f && t.name && t.closest(".sheet")) { x.f[t.name] = d.as === "time" ? fromHhmm(t.value) : t.value; if (d.live) drawSheet(); }
+  if (x && x.f && t.name && t.closest(".sheet")) { x.f[t.name] = d.box ? t.checked : d.as === "time" ? fromHhmm(t.value) : t.value; if (d.live || d.box) drawSheet(); }
 });
 document.addEventListener("change", (e) => { const d = e.target.dataset;
   if (e.target.id === "scrap-file") { const f = e.target.files && e.target.files[0]; e.target.value = ""; addPhoto(f); return; }

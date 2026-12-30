@@ -478,3 +478,19 @@ body[data-sheet=paige] #toast { bottom: calc(var(--safe-b) + 156px); }   /* clea
 .cover2 { flex: none; width: 56px; height: 56px; display: grid; place-items: center; border: 2px solid var(--ink); border-radius: 6px; background: var(--pink); color: var(--markink); overflow: hidden; } .cover2 img { width: 100%; height: 100%; object-fit: cover; }
 .song iframe { width: 100%; border: 0; border-radius: 12px; } .song .btn { align-self: flex-start; } a.btn { text-decoration: none; }
 .songs { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; } [data-fold] .art:has(.songs), [data-fold] .songs { display: block; } [data-fold] .songs li + li { margin-top: 10px; } .plain-song { width: 100%; min-height: 52px; display: flex; flex-direction: column; justify-content: center; padding: 6px 12px; border-bottom: 2px dotted var(--dot); }
+
+/* ---------- picked drawings for trackers and months ---------- */
+.dr.stamp .st :is(path, circle, ellipse, rect) { stroke: var(--ink); stroke-width: var(--sw, 1.6); stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.dr.stamp .st.on :is(path, circle, ellipse, rect) { stroke: var(--markink); } .dr.stamp .st .k { fill: var(--ink); stroke: none; } .dr.stamp .st.on .k { fill: var(--markink); }
+/* at night the ink around a colored drawing is dark, so it gets a pale edge like a cut-out sticker */
+[data-theme=night] .dr.stamp.on { filter: drop-shadow(1px 0 0 #F6EFD9) drop-shadow(-1px 0 0 #F6EFD9) drop-shadow(0 1px 0 #F6EFD9) drop-shadow(0 -1px 0 #F6EFD9); }
+.grid.drawn .cl .dr { width: 42px; } .strip { --sw: 1.2; } .btns.mid { justify-content: center; }
+.preview { padding: 12px 10px; border: 2px dashed var(--dot); border-radius: var(--wob); align-items: center; justify-content: space-around; } .preview .dr { width: calc((100% - 12px) / 7); max-width: 48px; }
+.stamps { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
+.stampv { min-height: 58px; padding: 7px; border: 2px solid transparent; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 13px; font-weight: 600; line-height: 1.15; text-align: center; } .stampv .dr { width: 40px; }
+.stampv[aria-pressed=true] { border-color: var(--ink); background: var(--soft); }
+.stampv.wide { grid-column: span 2; border: 2px dashed var(--dot); } .stampv.wide[aria-pressed=true] { border: 2px solid var(--ink); } .folks .stampv.wide .dr { width: 46px; }
+.four { display: flex; } .four .dr { width: 25px; } .stamps.folks { grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); }
+.lookrow { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 12px; border: 2px solid var(--ink); border-radius: var(--wob); background: var(--paper); font-weight: 600; } .lookrow .strip { flex: 1; max-width: 190px; }
+button.garland { width: 100%; min-height: 46px; align-items: center; } .garland .dr.stamp { width: 34px; }
+.diary button > i.who { width: 34px; }

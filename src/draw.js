@@ -10,6 +10,19 @@ export const MOODS = {
   tired: ["Tired", "lilac"], anxious: ["Anxious", "teal"], sad: ["Sad", "sky"], angry: ["Angry", "red"],
 };
 const CAT = "M7 53C5 44 5 35 8 27C7 21 8 14 9.500 9C10 7 12 7 13.300 8.500L19.500 15.200C22.500 14.300 25.500 14.300 28.500 15.200L34.700 8.500C36 7 38 7 38.500 9C40 14 41 21 40 27C43 35 43 44 41 53";
+/** Who wears the mood: [name, outline, and anything drawn over it]. The faces are the same on all of them. */
+export const FOLKS = {
+  cat: ["Cats", CAT, l("M6 30.600l-3.500-.6M6 34l-3.500 .8M42 30.600l3.500-.6M42 34l3.500 .8") + f("M20 53c0-3.500 1-5 2.700-5M28 53c0-3.500-1-5-2.700-5")],
+  bunny: ["Bunnies", "M9 53C6 45 6 36 10 28.500C7 17 8 3 14.500 3C20 3 21 11 21 16.500C23 16.100 25 16.100 27 16.500C27 11 28 3 33.500 3C40 3 41 17 38 28.500C42 36 42 45 39 53", f("M13.800 21C12.800 15 13 9 14.800 9.500C16.500 10 17 14 17 17M34.200 21C35.200 15 35 9 33.200 9.500C31.500 10 31 14 31 17M20 53c0-3.500 1-5 2.700-5M28 53c0-3.500-1-5-2.700-5")],
+  bear: ["Bears", "M7 53C5 44 5 35 9 27.500C4 24 5 14 12 13C16 12.500 18.500 14.500 19.500 16.500C22.500 15.500 25.500 15.500 28.500 16.500C29.500 14.500 32 12.500 36 13C43 14 44 24 39 27.500C43 35 43 44 41 53", f("M10 21.500c-.5-2.500 1-4 3.500-4M38 21.500c.5-2.500-1-4-3.500-4M20 53c0-3.500 1-5 2.700-5M28 53c0-3.500-1-5-2.700-5")],
+  frog: ["Frogs", "M6 53C4 44 5 36 8 30C4 22 9 13 16.500 15C19.500 16 21 17.800 21.500 19C23 18.700 25 18.700 26.500 19C27 17.800 28.500 16 31.500 15C39 13 44 22 40 30C43 36 44 44 42 53", f("M20 53c0-3.500 1-5 2.700-5M28 53c0-3.500-1-5-2.700-5")],
+  ghost: ["Ghosts", "M7 52C8 42 7 34 8 25C10 5 38 5 40 25C41 34 40 42 41 52L34.500 47L29.500 52L24 47L18.500 52L13.500 47z", ""],
+  cloud: ["Clouds", "M13 44C3 45 0 34 8 30C5 20 15 14 21 19C25 9 40 11 40 23C49 25 48 41 38 43C33 49 19 49 13 44z", ""],
+  star: ["Stars", "M24 3L31 17L46.500 19.500L36 31L38.500 47L24 40L9.500 47L12 31L1.500 19.500L17 17z", ""],
+  heart: ["Hearts", "M24 50C9 40 1.500 31 3 21C4 11 18 8 24 17.500C30 8 44 11 45 21C46.500 31 39 40 24 50z", ""],
+  bloom: ["Flowers", Array.from({ length: 8 }, (_, i) => { const at = (k, r) => { const t = ((i + k) / 8) * Math.PI * 2; return `${(24 + Math.sin(t) * r).toFixed(1)} ${(30 - Math.cos(t) * r).toFixed(1)}`; }; return `${i ? "" : `M${at(0, 18)}`}C${at(0.05, 26)} ${at(0.95, 26)} ${at(1, 18)}`; }).join("") + "z", ""],
+  plain: ["Simple faces", "M24 11.500a18.500 18.500 0 1 1-.1 0z", ""],
+};
 const FACE = {
   happy: f("M14 27.500q3-4 6 0M28 27.500q3-4 6 0M20.500 32q1.750 3 3.500 0q1.750 3 3.500 0"),
   excited: `<circle class="ink" cx="17" cy="26.500" r="3"/><circle class="ink" cx="31" cy="26.500" r="3"/><circle class="gl" cx="18" cy="25.500" r="1"/><circle class="gl" cx="32" cy="25.500" r="1"/><path class="ink" d="M20 31.500h8c0 4-1.800 6-4 6s-4-2-4-6z"/>`,
@@ -20,9 +33,11 @@ const FACE = {
   sad: dot(17, 27) + dot(31, 27) + f("M13.500 23.500l5-2M34.500 23.500l-5-2M20.500 34.500q3.500-3.500 7 0") + `<path class="tear" d="M33.500 30.500c1.700 2.300 2 3.200 2 4.100a2 2 0 0 1-4 0c0-.9.3-1.800 2-4.100z"/>`,
   angry: dot(17, 28) + dot(31, 28) + f("M13.500 21.500l6 3M34.500 21.500l-6 3M20 34.500q4-3.500 8 0"),
 };
-export function cat(mood) {
-  const on = MOODS[mood];
-  return svg(48, 54, m(CAT) + (on ? FACE[mood] + l("M6 30.600l-3.500-.6M6 34l-3.500 .8M42 30.600l3.500-.6M42 34l3.500 .8") : "") + f("M20 53c0-3.500 1-5 2.700-5M28 53c0-3.500-1-5-2.700-5"), on ? "on" : "", on ? ` style="--c:var(--${on[1]})"` : "");
+export function cat(mood, who = "cat") {
+  const on = MOODS[mood], w = Object.hasOwn(FOLKS, who) ? who : "cat", [, body, over] = FOLKS[w], paws = /M20 53.*$/.exec(over);
+  // Whiskers only show once there's a face; paws and ears are always there.
+  const extra = w === "cat" ? (on ? over : f(paws[0].replace(/"\/>.*$/, ""))) : over;
+  return svg(48, 54, m(body) + (on ? FACE[mood] : "") + extra, on ? "on" : "", on ? ` style="--c:var(--${on[1]})"` : "");
 }
 
 /* ---------- a vine for a habit: each day is one leaf on the stem ---------- */

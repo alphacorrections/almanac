@@ -1,6 +1,6 @@
 // What a tracker can be, the pages someone can add, and how a day's value reads.
-import { MOODS, band, cat, cup, doodle, leaf, moonMark, scrap, square } from "./draw.js";
-import { hash } from "./draw.js";
+import { MOODS, SCALE, band, cat, cup, doodle, hash, leaf, moonMark, scrap, square } from "./draw.js";
+import { isStamp, stamp, stampName } from "./stamps.js";
 import { isSong, songOf } from "./song.js";
 import { monthOf } from "./dates.js";
 
@@ -41,15 +41,27 @@ export const isSet = (v) => v != null && v !== "" && v !== false;
 const num = (n) => String(Math.round(n * 10) / 10);
 const units = (L, n) => { const u = L.unit || ""; return n === 1 ? u.replace(/(sses|s)$/, (x) => (x === "sses" ? "ss" : "")) : u; };
 
-/** One day's drawing for a tracker, blank until something is logged. */
+/** How much of a picked drawing gets colored in for a value, from 0 to 1. */
+function levelOf(L, v) {
+  if (!isSet(v)) return 0;
+  if (L.type === "count") return Math.max(0.12, Math.min(1, +v / (L.goal || Math.max(+v, 1))));
+  return L.type === "scale" ? Math.max(1, Math.min(5, +v)) / 5 : 1;
+}
+/** One day's drawing for a tracker, blank until something is logged. i turns every other leaf of the vine over. A picked
+ * drawing goes by the day of the month, so a day looks the same everywhere. */
 export function mark(L, v, day, i = 0) {
-  if (L.type === "mood") return cat(v);
+  if (L.type === "mood") return cat(v, L.who);
+  // A picked drawing keeps what its color means: how much sleep, or how high from 1 to 5.
+  if (isStamp(L.icon)) return stamp(L.icon, levelOf(L, v), { i: +String(day).slice(8) - 1, strung: !!L.strung, tint: !isSet(v) ? "" : L.type === "sleep" ? band(v)[2] : L.type === "scale" ? SCALE[Math.max(1, Math.min(5, Math.round(v))) - 1] : L.tint || "" });
   if (L.type === "sleep") return moonMark(v);
   if (L.type === "count") return tint(L, cup(isSet(v) ? v / (L.goal || Math.max(v, 1)) : 0, L.goal && v >= L.goal));
   if (L.type === "scale") return square(v);
   if (L.type === "note") return tint(L, scrap(isSet(v)));
   return L.look === "vine" ? tint(L, leaf(!!v, i)) : doodle(+monthOf(day).slice(5) - 1, !!v);
 }
+/** The drawing a tracker has when nobody has picked another one. */
+export const ownLook = (L) => ({ sleep: "Moons", count: "A mug", scale: "Squares", note: "A slip of paper", yes: L.look === "vine" ? "A vine" : "The month’s doodle" }[L.type] || "");
+export const lookName = (L) => (isStamp(L.icon) ? stampName(L.icon) : ownLook(L));
 const tint = (L, s) => s.replace("<svg ", `<svg style="--c:var(--${L.color || COLORS[hash(L.id) % COLORS.length]})" `);
 
 /** How a day reads in words: "Happy", "7.5 hours", "Done". */

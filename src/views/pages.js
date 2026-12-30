@@ -3,6 +3,7 @@ import { dayTasks, isDone, nextDue, perMonth } from "../plan.js";
 import { all, get, logsOf } from "../store.js";
 import { BANDS, MOODS, bucket, cat, hash, jar, puff, square, wheel } from "../draw.js";
 import { COLORS, average, isSet, mark, say, sum } from "../trackers.js";
+import { isStamp } from "../stamps.js";
 import { ic } from "../icons.js";
 import { lay } from "../layout.js";
 import { S, btn, chip, empty, esc, money, quick, round, title, tools } from "../ui.js";
@@ -22,7 +23,7 @@ function peek(L) {
   if (L.what === "tracker") {
     const logs = logsOf(L.id), days = Array.from({ length: 7 }, (_, i) => addDays(t, i - 6));
     if (L.type === "note") { const last = days.filter((d) => isSet(logs[d])).pop(); return `<p class="sub clip">${last ? esc(logs[last]) : "Nothing written down this week."}</p>`; }
-    return `<div class="strip" aria-hidden="true">${days.map((d, i) => mark(L, logs[d], d, i)).join("")}</div>`;
+    return `<div class="strip" aria-hidden="true">${days.map((d, i) => mark({ ...L, strung: false }, logs[d], d, i)).join("")}</div>`;
   }
   if (L.what === "list") {
     const e = entriesOf(L.id), n = (s) => e.filter((x) => (x.status || 0) === s).length;
@@ -61,9 +62,9 @@ const cog = (L) => round("leaf-set", "cog", "Page settings", { id: L.id });
 /** One day's controls. Used on a tracker's own page and in the sheet that opens from Today. */
 export function dayPanel(L, day) {
   const v = logsOf(L.id)[day], id = L.id, set = (label, val, on, inner) => `<button type="button" class="pickv" data-act="log" data-id="${esc(id)}" data-day="${day}" data-v="${val}" aria-pressed="${on}">${inner}<span>${label}</span></button>`;
-  if (L.type === "mood") return `<div class="moods">${Object.entries(MOODS).map(([k, [n]]) => set(n, k, v === k, cat(k))).join("")}</div>`;
+  if (L.type === "mood") return `<div class="moods">${Object.entries(MOODS).map(([k, [n]]) => set(n, k, v === k, cat(k, L.who))).join("")}</div>`;
   if (L.type === "yes") return `<button type="button" class="btn big" data-act="log-yes" data-id="${esc(id)}" data-day="${day}" role="checkbox" aria-checked="${!!v}">${v ? "Done. Tap to undo" : "Did it"}</button>`;
-  if (L.type === "scale") return `<div class="moods five">${[1, 2, 3, 4, 5].map((n) => set(["Low", "", "Okay", "", "High"][n - 1] || "&nbsp;", n, v === n, square(n))).join("")}</div>`;
+  if (L.type === "scale") return `<div class="moods five">${[1, 2, 3, 4, 5].map((n) => (isStamp(L.icon) ? set(["1, low", "2", "3, okay", "4", "5, high"][n - 1], n, v === n, mark({ ...L, strung: false }, n, day)) : set(["Low", "", "Okay", "", "High"][n - 1] || "&nbsp;", n, v === n, square(n)))).join("")}</div>`;
   if (isSong(L)) {
     if (S.songBusy === day) return '<p class="sub" role="status">Looking it up on Spotify…</p>';
     if (songOf(v).id) return `${songCard(v, day, dayName(day))}<div class="btns">${btn("log", "Pick a different one", "quiet", { id, day, v: "" })}</div>`;
@@ -77,20 +78,21 @@ function trackerPage(L) {
   const m = S.pmonth, days = monthDays(m), t = today(), logs = logsOf(L.id), day = S.pick, n = lay === "two" ? 6 : 7;
   const cell = (d, i) => `<button type="button" class="cl${d === day ? " pick" : ""}${d === t ? " today" : ""}" data-key="d${d}" data-act="pick-day" data-day="${d}" aria-pressed="${d === day}" aria-label="${fmtDay(d, { month: "long", day: "numeric" })}${isSet(logs[d]) ? ": " + esc(say(L, logs[d])) : ", blank"}"${d > t ? " disabled" : ""}>${mark(L, logs[d], d, i)}<span>${i + 1}</span></button>`;
   const avg = L.type === "sleep" ? average(logs, days.filter((d) => d <= t)) : null;
-  const art = L.type === "sleep" ? wheel(days, (d) => (isSet(logs[d]) ? logs[d] : null), day, avg ? [avg, "hours on average"] : ["", "Tap a day"])
+  const picked = isStamp(L.icon), wheeled = L.type === "sleep" && !(picked && L.grid);
+  const art = wheeled ? wheel(days, (d) => (isSet(logs[d]) ? logs[d] : null), day, avg ? [avg, "hours on average"] : ["", "Tap a day"])
     : L.type === "note" ? notes(L, logs, days, t)
-    : `<div class="grid ${L.type}${L.look ? " " + L.look : ""}" style="--n:${n}">${days.map(cell).join("")}</div>`;
+    : `<div class="grid ${L.type}${picked ? (L.strung ? " vine" : " drawn") : L.look ? " " + L.look : ""}" style="--n:${n}">${days.map(cell).join("")}</div>`;
   const key = L.type === "sleep" ? `<ul class="key">${BANDS.map(([, name, c]) => `<li><i style="--c:var(--${c})"></i>${name} hours</li>`).join("")}</ul>` : "";
   return {
     head: head(L.name, "", cog(L), `<div class="between monthbar">${round("pmonth", "prev", "Previous month", { n: -1 })}<p class="mname">${fmtDay(m, { month: "long", year: "numeric" })}</p>${m < monthOf(t) ? round("pmonth", "next", "Next month", { n: 1 }) : '<span class="round ghost"></span>'}</div>`),
-    left: `<section class="art art-${L.type}">${art}${key}</section>`,
+    left: `<section class="art art-${L.type}">${art}${key}</section><div class="btns mid">${btn("leaf-art", `${ic("brush", 18)} Change the drawings`, "line", { id: L.id })}</div>`,
     right: `<section class="box"><div class="between">${round("pick-move", "prev", "Day before", { n: -1 })}<h2>${dayName(day)}</h2>${day < t ? round("pick-move", "next", "Day after", { n: 1 }) : '<span class="round ghost"></span>'}</div>${dayPanel(L, day)}</section>${L.type === "sleep" ? "" : `<p class="sub">${esc(sum(L, logs, days, t))}</p>`}`,
   };
 }
 function notes(L, logs, days, t) {
   const got = days.filter((d) => d <= t && isSet(logs[d])).reverse();
   if (isSong(L) && got.length) return `${songsIn(logs, days).can.length ? `<div class="btns">${btn("mix", `${ic("music", 18)} Make a playlist`, "", { from: days[0], to: days[days.length - 1] })}<p class="sub">Tap a cover to play it in Spotify.</p></div>` : ""}<ul class="songs">${got.map((d) => `<li data-key="n${d}">${songOf(logs[d]).id ? songCard(logs[d], d, `${dayName(d)}, on Spotify`, true) : `<button type="button" class="plain-song" data-act="pick-day" data-day="${d}"><b>${esc(logs[d])}</b><small>${dayName(d)}</small></button>`}</li>`).join("")}</ul>`;
-  return got.length ? `<ul class="diary">${got.map((d) => `<li data-key="n${d}"><button type="button" data-act="pick-day" data-day="${d}"><b>${dayName(d)}</b><span>${esc(say(L, logs[d]))}</span></button></li>`).join("")}</ul>` : empty("Nothing written down this month.");
+  return got.length ? `<ul class="diary">${got.map((d) => `<li data-key="n${d}"><button type="button" data-act="pick-day" data-day="${d}">${isStamp(L.icon) ? `<i class="who" aria-hidden="true">${mark({ ...L, strung: false }, logs[d], d)}</i>` : ""}<b>${dayName(d)}</b><span>${esc(say(L, logs[d]))}</span></button></li>`).join("")}</ul>` : empty("Nothing written down this month.");
 }
 
 /* ---------- lists: popcorn, a bookshelf, sticky notes ---------- */

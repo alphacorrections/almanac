@@ -8,6 +8,8 @@ import { backView } from "./back.js";
 import { iconOf, weekOf } from "../flow.js";
 import { workoutsOn } from "../spotter.js";
 import { ic } from "../icons.js";
+import { prefs } from "../store.js";
+import { isStamp, stamp } from "../stamps.js";
 
 export const toggle = () => seg("mode", [["month", "Month"], ["week", "Week"], ["back", "Look back"]], S.mode);
 
@@ -23,7 +25,9 @@ function square(list, d) {
 /** The picked day under the month or the week: a place to add, then its timeline. */
 const dayPart = (list) => `<section class="group dayof"><h2>${dayName(S.day)}</h2>${quick("task", `Add something for ${midSentence(S.day)}`, "Add a to-do")}${dayTasks(list, S.day).length ? dayFlow(list, S.day) : empty("Nothing planned.") + dayFlow(list, S.day)}</section>${spotterDay(S.day)}`;
 export const weekName = (mon) => { const end = addDays(mon, 6), md = { month: "short", day: "numeric" }; return `${fmtDay(mon, md)} to ${mon.slice(0, 7) === end.slice(0, 7) ? toDate(end).getDate() : fmtDay(end, md)}`; };
-const garland = (mo) => `<div class="garland" aria-hidden="true">${[0, 1, 2, 3, 4].map(() => doodle(mo)).join("")}</div>`;
+/** What's picked for a month: its own pick, then the one for every month, then the month's doodle. */
+export const decoOf = (month) => { const d = prefs().deco || {}; return d[month] || d.all || { icon: "" }; };
+const garland = (month) => { const d = decoOf(month), mo = +month.slice(5) - 1; return `<button type="button" class="garland" data-act="deco" data-month="${month}" aria-label="Change the decorations for ${fmtDay(month, { month: "long" })}">${[0, 1, 2, 3, 4].map((i) => (isStamp(d.icon) ? stamp(d.icon, 1, { i, tint: d.tint }) : doodle(mo))).join("")}</button>`; };
 
 /** Seven days side by side, each thing where it falls in the day. Tapping a day opens its timeline underneath. */
 function weekView(list) {
@@ -38,7 +42,7 @@ function weekView(list) {
   };
   const hours = Array.from({ length: to - from }, (_, i) => from + i);
   return {
-    head: `<header class="top">${title(weekName(mon), mon.slice(0, 4))}<div class="row tools">${round("move", "prev", "Previous week", { n: -1 })}${round("move", "next", "Next week", { n: 1 })}</div></header>${garland(+mon.slice(5, 7) - 1)}${toggle()}`,
+    head: `<header class="top">${title(weekName(mon), mon.slice(0, 4))}<div class="row tools">${round("move", "prev", "Previous week", { n: -1 })}${round("move", "next", "Next week", { n: 1 })}</div></header>${garland(mon.slice(0, 7))}${toggle()}`,
     full: `<div class="squares wkgrid" style="--hh:${hh}px;--rows:${to - from};--any:${room}"><div class="wkaxis" aria-hidden="true"><span class="wkhead"></span>${most ? '<span class="wkany"></span>' : ""}<span class="wkbody">${hours.map((x) => (x % 2 && small ? "" : `<small style="top:${(x - from) * hh}px">${x % 12 || 12}${x < 12 ? "a" : "p"}</small>`)).join("")}</span></div>${cols.map(col).join("")}</div>${dayPart(list)}`,
   };
 }
@@ -47,9 +51,9 @@ export function calendarView() {
   const list = tasks();
   if (S.mode === "back") return backView(list);
   if (S.mode === "week") return weekView(list);
-  const m = S.month, first = `${m}-01`, start = monday(first), lead = (toDate(first).getDay() + 6) % 7, n = Math.ceil((lead + monthLen(m)) / 7) * 7, mo = +m.slice(5) - 1;
+  const m = S.month, first = `${m}-01`, start = monday(first), lead = (toDate(first).getDay() + 6) % 7, n = Math.ceil((lead + monthLen(m)) / 7) * 7;
   return {
-    head: `<header class="top">${title(fmtDay(first, { month: "long" }), m.slice(0, 4))}<div class="row tools">${round("move", "prev", `Go to ${fmtDay(shiftMonth(m, -1), { month: "long" })}`, { n: -1 })}${round("move", "next", `Go to ${fmtDay(shiftMonth(m, 1), { month: "long" })}`, { n: 1 })}</div></header>${garland(mo)}${toggle()}`,
+    head: `<header class="top">${title(fmtDay(first, { month: "long" }), m.slice(0, 4))}<div class="row tools">${round("move", "prev", `Go to ${fmtDay(shiftMonth(m, -1), { month: "long" })}`, { n: -1 })}${round("move", "next", `Go to ${fmtDay(shiftMonth(m, 1), { month: "long" })}`, { n: 1 })}</div></header>${garland(m)}${toggle()}`,
     full: `<div class="squares"><div class="dows" aria-hidden="true">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((x) => `<span>${lay === "one" ? x[0] : x}</span>`).join("")}</div><div class="sqs">${Array.from({ length: n }, (_, i) => square(list, addDays(start, i))).join("")}</div></div>
       ${dayPart(list)}`,
   };
