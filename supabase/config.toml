@@ -1,0 +1,2 @@
+# Supabase CLI settings for Almanac. Deployed by .github/workflows/supabase.yml.
+project_id = "carftlszmgdytcpmyguh"
