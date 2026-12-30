@@ -7,3 +7,6 @@ verify_jwt = false
 
 [functions.push]
 verify_jwt = false
+
+[functions.sleep]
+verify_jwt = false

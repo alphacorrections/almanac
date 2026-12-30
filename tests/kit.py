@@ -14,7 +14,7 @@ PILL = {"fold": "top:8px;right:6px;width:72px;height:227px;border-radius:36px", 
 
 def serve():
     out = tempfile.mkdtemp(prefix="almanac-app-")
-    subprocess.run(["node", os.path.join(ROOT, "tools/build.mjs"), "--url", API, "--key", "test-key", "--out", os.path.join(out, "index.html")], check=True, capture_output=True)
+    subprocess.run(["node", os.path.join(ROOT, "tools/build.mjs"), "--url", API, "--key", "test-key", "--tally", API, "--out", os.path.join(out, "index.html")], check=True, capture_output=True)
     for f in ("version.json", "manifest.webmanifest", "sw.js"):
         shutil.copy(os.path.join(ROOT, f), out)
     shutil.copytree(os.path.join(ROOT, "fonts"), os.path.join(out, "fonts"))

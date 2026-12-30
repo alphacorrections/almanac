@@ -405,6 +405,60 @@ def scrap(b, store):
         r.context.close()
 
 
+def links(b, store):
+    me = "links@example.com"
+    p = start(b, email=me)
+    store.due = [{"id": "2026-12-27.gym", "d": "2026-12-27", "name": "Gym", "a": 30, "kind": "bill"}, {"id": "2026-12-29.phone", "d": "2026-12-29", "name": "Phone", "a": 45.5, "kind": "bill"},
+                 {"id": "2026-12-30.chase-payment", "d": "2026-12-30", "name": "Chase payment", "a": None, "kind": "card"}, {"id": "2026-12-31.rent", "d": "2026-12-31", "name": "<b>Rent</b>", "a": 1200, "kind": "bill", "paid": True}]
+    p.click(".top [data-act=settings]")
+    p.fill("#tcode", "WRONG")
+    p.click("form[data-form=tally] .btn")
+    ok(see(p, ".sheet .err", "doesn’t work") and p.query_selector("#tcode") is not None, "a wrong Tally code is refused")
+    p.fill("#tcode", "GOOD-CODE")
+    p.click("form[data-form=tally] .btn")
+    ok(toast(p, "Linked") and see(p, ".sheet", "show on their due dates"), "the right one links", text(p, ".sheet .err"))
+    audit(p, "settings, Tally linked")
+    close(p)
+    row = p.locator('.todo', has_text="Phone").inner_text()
+    ok("From Tally" in row and "$45.50" in row, "today's bill is on today's page", row)
+    soon = text(p, ".soon")
+    ok("Chase payment" in soon and "Gym" not in soon and "Rent" not in soon, "tomorrow's card payment is coming up; past and paid ones aren't nagged about", soon)
+    p.locator('.todo', has_text="Phone").locator(".tick").click()
+    ok(p.locator('.todo.done', has_text="Phone").count() == 1, "it can be ticked off here")
+    p.locator('.todo', has_text="Phone").locator(".open").click()
+    ok(see(p, ".sheet", "change it there") and not p.query_selector(".sheet form"), "opening it says it belongs to Tally, with nothing to edit")
+    audit(p, "a Tally due date")
+    close(p)
+    tab(p, "calendar")
+    ok("1 bill due" in p.get_attribute('.sq[data-day="2026-12-31"]', "aria-label"), "the month shows it")
+    p.click('.sq[data-day="2026-12-31"]')
+    ok(see(p, ".dayof", "<b>Rent</b>"), "names from Tally are shown as plain words")
+    audit(p, "calendar with Tally dates")
+    snap(p, "95-calendar-tally")
+    ok(e2e.sync_now(p) and not any("Phone" in json.dumps(r["data"]) for r in store.rows[uid_of(me)].values()), "what Tally sends isn't copied into Almanac's database")
+    q = start(b, "open", email=me)
+    ok(q.locator('.todo.done', has_text="Phone").count() == 1 or see(q, ".todo.done", "Phone", 15000), "a second device picks up the link and the tick")
+    audit(q, "open Duo with Tally dates")
+    q.context.close()
+
+    p.click(".top [data-act=settings]") if p.query_selector(".top [data-act=settings]") else None
+    p.click("[data-act=watch]")
+    ok(see(p, ".sheet", "Your Garmin already knows"), "the watch set-up starts with what it does")
+    p.click("[data-act=watch-new]")
+    ok(see(p, ".sheet", "ABCD-EFGH-JKMN-PQRS-TVWX") and see(p, ".sheet", "/functions/v1/sleep") and see(p, ".sheet", "Find Health Samples"), "then shows the address, the key and the steps")
+    audit(p, "watch steps")
+    snap(p, "96-watch")
+    store.watch[uid_of(me)] = {"on": True, "used": "2026-12-29T14:00:00Z", "said": "7.5 hours saved for 2026-12-29."}
+    p.click("[data-act=watch-look]")
+    ok(see(p, ".sheet", "7.5 hours saved"), "Check again shows what last arrived")
+    p.click("[data-act=watch-off]")
+    ok(see(p, ".sheet", "Your Garmin already knows"), "and it can be disconnected")
+    close(p)
+    tab(p, "pages")
+    ok(p.query_selector('.card[data-id="leaf.sleep"]') is not None, "the Sleep page was added along the way")
+    p.context.close()
+
+
 def night(b, store):
     """After sunset the app turns navy. The new screens have to stay readable there too."""
     p = start(b, email="scrap@example.com", at=NIGHT)
@@ -458,7 +512,7 @@ def wait_plan(p, store, uid, good, ms=12000):
 
 def main(b, store):
     which = [a for a in sys.argv[1:] if a != "shots"]
-    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night)):
+    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links)):
         if not which or name in which:
             fn(b, store)
     print(f"\npassed {e2e.passed}, failed {len(e2e.failed)}")

@@ -83,7 +83,7 @@ export const setPrefs = (more) => put("setting", "prefs", { ...prefs(), ...more 
 export function take(x) { set(x); idx = null; }
 export function sent(id, at) { const x = items.get(id); if (x && x.at === at) set({ ...x, dirty: false }); } // edited again meanwhile: stays waiting
 export async function clearAll() {
-  await settled(); items.clear(); idx = null; delete ui.cursor; delete ui.owner; saveUi();
+  await settled(); items.clear(); idx = null; delete ui.cursor; delete ui.owner; delete ui.due; saveUi();
   await tx("items", "readwrite", (s) => { s.clear(); }); await keyRing.clear();
   await tx("blobs", "readwrite", (s) => { s.clear(); }); await tx("pics", "readwrite", (s) => { s.clear(); });
 }

@@ -50,7 +50,7 @@ export function comingUp(tasks, day, ahead = 7) {
   const soon = tasks.filter(still), out = [];
   for (let i = -14; i <= ahead; i++) {
     const d = addDays(day, i);
-    for (const t of dayTasks(soon, d)) if (!isDone(t, d) && (i > 0 || (i < 0 && t.cat === "bill"))) out.push({ t, day: d });
+    for (const t of dayTasks(soon, d)) if (!isDone(t, d) && (i > 0 || (i < 0 && t.cat === "bill" && !t.tally))) out.push({ t, day: d });
   }
   return out;
 }

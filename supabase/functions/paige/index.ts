@@ -6,7 +6,7 @@
 import { cors, dayIn, db, json, userOf, zone } from "../_shared/util.ts";
 
 const API = (Deno.env.get("ANTHROPIC_BASE_URL") || "https://api.anthropic.com") + "/v1/messages";
-const MODEL = Deno.env.get("PAIGE_MODEL") || "claude-sonnet-5-6";
+const MODEL = Deno.env.get("PAIGE_MODEL") || "claude-opus-5-6";
 const CAP = +(Deno.env.get("PAIGE_DAILY_CAP") || 40);
 const TOTAL = +(Deno.env.get("PAIGE_DAILY_TOTAL") || 150);
 // Claude thinks before answering, and that thinking counts toward max_tokens. Leave room for both.

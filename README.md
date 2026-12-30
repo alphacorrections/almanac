@@ -35,16 +35,21 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - `supabase/migrations/` holds the database. A push to `main` that changes `supabase/` runs
   `.github/workflows/supabase.yml`, which applies new migrations. It needs three repository secrets:
   `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID`, `SUPABASE_DB_PASSWORD`.
-- `supabase/functions/` holds two server functions, deployed by the same workflow:
+- `supabase/functions/` holds three server functions, deployed by the same workflow:
   - `paige` sends the chat to the Claude API. It needs the function secret `ANTHROPIC_API_KEY` (set in the
     Supabase dashboard, under Edge Functions, Secrets). Without it pAIge says she isn't set up yet. Optional:
-    `PAIGE_EMAILS` (comma-separated; only these accounts may chat), `PAIGE_MODEL` (default `claude-sonnet-5-6`),
+    `PAIGE_EMAILS` (comma-separated; only these accounts may chat), `PAIGE_MODEL` (default `claude-opus-5-6`),
     `PAIGE_DAILY_CAP` (messages per person per day, default 40) and `PAIGE_DAILY_TOTAL` (for everyone, default 150).
   - `push` delivers reminders. The app works out the next week of reminders from the plan and saves them with
     their times; a database job calls the function every minute to send what's due. The push itself is empty.
     The phone then asks the server what to show, so nothing from the planner passes through Apple's or Google's
     push servers. The signing keys are made by the function on first use. There's nothing to set up by hand.
-- `almanac.config.json` holds the project's address and its publishable key. That key is meant to be public;
+  - `sleep` fills in the Sleep tracker from a watch: Garmin Connect to Apple Health, then an iPhone Shortcut posts
+    the night here with a key made in Settings. The key can only add sleep. A night typed by hand is never changed.
+- The Tally link: Tally's Settings makes a code, and Almanac's Settings takes it. Tally's `almanac` function answers
+  with the name, date and amount of each bill and card payment due, and nothing else. The dates are kept on the phone,
+  not in Almanac's database. Ticking one off here doesn't tell Tally.
+- `almanac.config.json` holds the project's address and its publishable key, and Tally's address. That key is meant to be public;
   the database's row rules are what keep each book private.
 - Sign-in is a code by email, with no password. The emails go out through the SMTP settings in Supabase Auth.
 - `version.json` is how an open app learns there's an update. Change it with every release.
@@ -86,8 +91,9 @@ The browser test covers the Duo closed, open upright, open sideways, Split View 
 nothing tappable sits in the clock pill's corner or in the top band, that nothing is centered on the fold, and that
 the page follows a fold or turn.
 
-Not tested yet: a real iPhone Duo, a real answer from Claude, and a real push arriving on a phone.
+Not tested yet: a real iPhone Duo, a real push arriving on a phone, and the sleep Shortcut on a real
+iPhone.
 
 ## Not built yet
 
-Sleep from a watch, Google Calendar, and the link with Tally.
+Google Calendar, and sending costs or goals to Tally.

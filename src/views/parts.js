@@ -5,8 +5,9 @@ import { all, logsOf } from "../store.js";
 import { ic, sticker } from "../icons.js";
 import { mark, say } from "../trackers.js";
 import { S, and, esc, money } from "../ui.js";
+import { tallyTasks } from "../tally.js";
 
-export const tasks = () => all("task");
+export const tasks = () => [...all("task"), ...tallyTasks()];
 export const leaves = (what) => all("leaf").filter((l) => !l.away && (!what || l.what === what)).sort((a, b) => (a.order || 0) - (b.order || 0) || (a.made || 0) - (b.made || 0));
 export const doneOn = (day) => dayTasks(tasks(), day).filter((t) => isDone(t, day));
 
@@ -14,7 +15,7 @@ export const doneOn = (day) => dayTasks(tasks(), day).filter((t) => isDone(t, da
 export function todo(t, day, { small = false, when = "", color = "" } = {}) {
   const done = isDone(t, day), n = nowMin(), now = !done && !small && day === today() && t.time != null && t.time <= n && t.time + durOf(t) > n;
   const c = catOf(t), key = t.id + day, verb = t.cat === "bill" ? "paid" : "done";
-  const meta = small ? "" : [t.cat && t.cat !== "todo" ? c.name : "", t.amount ? money(t.amount) : "", t.dur ? fmtDur(t.dur) : "", t.repeat ? REPEATS[t.repeat] : ""].filter(Boolean).join(", ");
+  const meta = small ? "" : [t.tally ? "From Tally" : t.cat && t.cat !== "todo" ? c.name : "", t.amount ? money(t.amount) : "", t.dur ? fmtDur(t.dur) : "", t.repeat ? REPEATS[t.repeat] : ""].filter(Boolean).join(", ");
   return `<div class="todo${done ? " done" : ""}${now ? " now" : ""}" data-key="t${esc(key)}">
     <button type="button" class="tick" role="checkbox" aria-checked="${done}" aria-label="${esc(t.title)}, ${verb}" data-act="tick" data-id="${esc(t.id)}" data-day="${day}">${done ? `<span class="got${S.popped === key ? " pop" : ""}">${sticker(key, 32, false)}</span>` : "<i></i>"}</button>
     <button type="button" class="open" data-act="edit" data-id="${esc(t.id)}" data-day="${day}"><span class="txt"><b>${esc(t.title)}</b>${meta ? `<small>${meta}</small>` : ""}</span>${now ? '<em class="nowtag">now</em>' : ""}<span class="when" style="--c:var(--${color || c.c})">${when || (t.time != null ? fmtTime(t.time) : ic(c.icon, 17))}</span></button></div>`;

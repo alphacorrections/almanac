@@ -14,6 +14,7 @@ import { remindOf } from "./nudges.js";
 import { PUSH } from "./push.js";
 import { addBlob, readBlob, tidy } from "./blobs.js";
 import { SIZES, TAPES } from "./views/scrap.js";
+import { TALLY, pullTally, tallyTasks } from "./tally.js";
 import { $, S, bubble, btn, esc } from "./ui.js";
 import { dayFacts, leaves, tasks } from "./views/parts.js";
 import { todayView } from "./views/today.js";
@@ -55,7 +56,7 @@ function grow() { for (const t of document.querySelectorAll("textarea.write, tex
 
 /* ---------- sheets ---------- */
 let opener = null;
-const NAMES = { sticker: "Stickers", words: "Words", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
+const NAMES = { owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", words: "Words", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
 function sheet(kind, x = {}) {
   if (!S.sheet) opener = document.activeElement;
   S.sheet = { kind, ...x, was: x.f && JSON.stringify(x.f) }; drawSheet(true);
@@ -289,6 +290,13 @@ function pgDo(i, ks) {
 
 /* ---------- reminders ---------- */
 async function remind(x, fn) { x.rbusy = true; x.rerr = ""; drawSheet(); try { await fn(); } catch (e) { x.rerr = /fetch|network|load failed/i.test(e.message) ? "Can’t reach the server. Check your connection and try again." : e.message; } x.rbusy = false; if (S.sheet === x) drawSheet(); }
+/** The watch's key and when it last sent something, both kept on the server. */
+async function watchAsk(action, then) {
+  const x = S.sheet; x.busy = true; x.err = ""; drawSheet();
+  try { const j = await CLOUD.fn("sleep", { action, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }); if (!j || !j.ok) throw new Error((j && j.error) || "Couldn’t reach the server."); if (action !== "new") { x.on = j.on; x.used = j.used; x.said = j.said; } else { x.on = true; x.used = null; x.said = ""; } if (then) then(j); }
+  catch (e) { x.err = /fetch|network|load failed/i.test(e.message) ? "Can’t reach the server. Check your connection and try again." : e.message; }
+  x.busy = false; if (S.sheet === x) drawSheet();
+}
 function go(where) { if (where !== "today") return; if (S.sheet) close(); S.tab = "today"; S.day = today(); S.leaf = null; render(); topOf(); }
 
 /* ---------- what each button does ---------- */
@@ -307,6 +315,11 @@ const ACT = {
     render();
   },
   tick(d) {
+    if (d.id.startsWith("tally.")) {   // marks it off here; Tally keeps its own record
+      const t = tallyTasks().find((x) => x.id === d.id), id = "paid." + d.id.slice(6); if (!t) return;
+      if (t.paid) return toast("Tally already has this as paid.");
+      if (get(id)) remove(id); else { S.popped = t.id + d.day; put("paid", id, { made: Date.now() }); } return;
+    }
     const t = get(d.id); if (!t) return; const was = isDone(t, d.day); if (!was) S.popped = t.id + d.day;
     if (t.repeat) { const on = { ...(t.doneOn || {}) }; if (was) delete on[d.day]; else on[d.day] = true; patch(t.id, { doneOn: on }); } else patch(t.id, { done: !was });
   },
@@ -319,7 +332,7 @@ const ACT = {
   },
   "new-on"(d) { sheet("task", { f: blank({ date: d.day }) }); },
   "bill-new"() { sheet("task", { f: blank({ cat: "bill", repeat: "monthly", date: S.pmonth === monthOf(today()) ? today() : `${S.pmonth}-01` }) }); },
-  edit(d) { const t = get(d.id); if (t) sheet("task", { id: t.id, day: d.day, wasRepeat: !!t.repeat, f: blank(t) }); },
+  edit(d) { if (d.id.startsWith("tally.")) return sheet("owed", { id: d.id }); const t = get(d.id); if (t) sheet("task", { id: t.id, day: d.day, wasRepeat: !!t.repeat, f: blank(t) }); },
   "edit-idea"(d) { const t = get(d.id); if (t) sheet("idea", { id: t.id, f: { title: t.title, notes: t.notes || "" } }); },
   place(d) { const i = get(d.id); if (!i) return; const now = S.sheet && S.sheet.kind === "idea" ? S.sheet.f : i, p = parseQuick(now.title, newDay(), today()); sheet("task", { idea: i.id, f: blank({ ...p, notes: now.notes || "" }) }); },
   "to-idea"() { const f = S.sheet.f, t = f.title.trim(); if (!t) return $("#f-title").focus(); put("idea", newId(), { title: t, notes: f.notes || "", made: Date.now() }); close(); toast("Saved to On my mind"); },
@@ -335,6 +348,12 @@ const ACT = {
   "pg-new"() { pg.msgs = []; pg.err = ""; pgKeep(); drawSheet(); },
   "remind-on"() { const x = S.sheet; remind(x, async () => { await PUSH.enable(); setPrefs({ remind: { ...remindOf(prefs()), on: true } }); await PUSH.plan(true); await PUSH.test(); toast("Reminders are on. A test is on its way."); }); },
   "remind-off"() { const x = S.sheet; remind(x, async () => { await PUSH.disable(); const s = await CLOUD.fn("push", { action: "status" }).catch(() => null); if (s && s.devices === 0) { setPrefs({ remind: { ...remindOf(prefs()), on: false } }); await PUSH.plan(true).catch(() => {}); } toast("Reminders are off on this phone."); }); },
+  async "tally-off"() { setPrefs({ tally: "" }); delete ui.due; TALLY.err = ""; saveUi(); drawSheet(); render(); toast("Tally’s dates are off your calendar."); },
+  async "tally-now"() { await pullTally(true); render(); if (!TALLY.err) toast("Up to date with Tally"); },
+  watch() { sheet("watch"); watchAsk("status"); },
+  "watch-new"() { const x = S.sheet; watchAsk("new", (j) => { x.key = j.key; if (!get("leaf.sleep") || get("leaf.sleep").away) addLeaf("leaf.sleep"); }); },
+  "watch-off"() { watchAsk("off", () => { S.sheet.key = ""; toast("Your watch is disconnected"); }); }, "watch-look"() { watchAsk("status", () => syncNow()); },
+  async copy(d) { try { await navigator.clipboard.writeText(d.v); toast("Copied"); } catch (e) { toast("Couldn’t copy. Press and hold it instead."); } },
   "remind-test"() { const x = S.sheet; remind(x, async () => { const j = await PUSH.test(); if (j && j.ok === false) throw new Error(j.error); toast("Sent. It should arrive in a moment."); }); }, gallery() { ui.welcomed = true; saveUi(); sheet("gallery", { f: { name: "", type: "yes", look: "vine", unit: "", goal: "" } }); },
   welcomed() { ui.welcomed = true; saveUi(); render(); },
   shade() { const x = S.sheet; if (x.f && x.kind !== "gallery" && JSON.stringify(x.f) !== x.was) return toast("Save it, or tap the X to leave without saving."); close(); },
@@ -455,6 +474,12 @@ const FORM = {
   did() { const x = S.sheet, f = x.f, m = x.miles ? num(f.miles) : null; if (!f.day || (!f.job && m == null)) return; const old = x.id && get(x.id); put("did", x.id || newId(), { leaf: x.leaf, job: f.job || null, day: f.day, miles: m, made: old ? old.made : Date.now() }); close(); toast("Saved"); },
   jar() { const x = S.sheet, name = x.f.name.trim(), goal = num(x.f.goal); if (!name || !(goal > 0)) return toast("Give it an amount bigger than zero."); const old = x.id && get(x.id); put("jar", x.id || newId(), { name, goal, by: x.f.by || null, made: old ? old.made : Date.now() }); close(); toast("Saved"); },
   coin() { const x = S.sheet, a = num(x.f.amount); if (!(a > 0)) return toast("Type an amount bigger than zero."); const id = newId(); put("coin", id, { jar: x.jar, amount: x.f.way === "out" ? -a : a, day: today(), made: Date.now() }); close(); toast(x.f.way === "out" ? "Taken out" : "In the jar", () => remove(id)); },
+  async tally(form) {
+    const x = S.sheet, code = form.elements.tcode.value.trim(); if (!code) return; x.terr = ""; x.tbusy = true; setPrefs({ tally: code }); delete ui.due; drawSheet();
+    if (TALLY.busy) await TALLY.busy; await pullTally(true); x.tbusy = false;
+    if (TALLY.err) { x.terr = TALLY.err; TALLY.err = ""; setPrefs({ tally: "" }); } else toast("Linked. Tally’s due dates are on your calendar.");
+    render(); if (S.sheet === x) drawSheet();
+  },
   async email(form) { const x = S.sheet; x.email = form.elements.email.value.trim(); await wait(x, async () => { await CLOUD.sendCode(x.email); x.code = true; }); if (x.code && S.sheet === x) $("#f-code").focus(); },
   async code(form) { const x = S.sheet, c = form.elements.code.value.replace(/\D/g, ""); await wait(x, async () => { await CLOUD.verify(x.email, c); x.code = false; await syncNow(); applyTheme(); }); render(); },
 
@@ -484,7 +509,7 @@ const FORM = {
     });
   },
 };
-async function wait(x, fn) { x.busy = true; x.err = ""; drawSheet(); try { await fn(); } catch (e) { x.err = /fetch|network|load failed/i.test(e.message) ? "Can’t reach the server. Check your connection and try again." : e.message; } x.busy = false; if (S.sheet === x) drawSheet(); }
+async function wait(x, fn) { x.busy = true; x.err = ""; drawSheet(); try { await fn(); } catch (e) { x.err = /fetch|network|load failed/i.test(e.message) ? "Can’t reach the server. Check your connection and try again." : /signups? not allowed/i.test(e.message) ? "Almanac isn’t open to new people yet. Check that this is the email you signed up with." : e.message; } x.busy = false; if (S.sheet === x) drawSheet(); }
 
 /* ---------- listening ---------- */
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b && !b.disabled && ACT[b.dataset.act]) ACT[b.dataset.act](b.dataset); });
@@ -519,10 +544,11 @@ async function wake() { // opened again: a new day, sunset, the other device's c
   if (S.seen !== today()) { if (S.day === S.seen) S.day = today(); if (S.pick === S.seen) S.pick = today(); S.seen = today(); }
   await load();
   if (!typing() && !S.sheet) applyTheme();
-  render(); syncNow(); PUSH.soon();
+  render(); syncNow(); PUSH.soon(); tallySoon();
   fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then((r) => r.json()).then((j) => { if (j.version !== __VERSION__ && S.update !== j.version) { S.update = j.version; render(); } }).catch(() => {});
 }
-onChange((remote) => { if (remote) applyTheme(); else soon(); render(); if (isOpen()) readPages(); PUSH.soon(); });
+const tallySoon = () => pullTally().then((moved) => { if (moved) { render(); PUSH.soon(); } });
+onChange((remote) => { if (remote) { applyTheme(); tallySoon(); } else soon(); render(); if (isOpen()) readPages(); PUSH.soon(); });
 onSync(() => { if (S.sheet && S.sheet.kind === "settings") drawSheet(); if (sync.state === "lost" || (sync.state === "ok" && retryPics())) render(); });
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden) { awaySince = Date.now(); jrSave(); return; }

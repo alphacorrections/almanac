@@ -13,6 +13,7 @@ import { describe } from "../paige.js";
 import { LEADS, remindOf } from "../nudges.js";
 import { PUSH } from "../push.js";
 import { STICKERS, TAPES, stickerArt } from "./scrap.js";
+import { TALLY, linked } from "../tally.js";
 import { tasks } from "./parts.js";
 import { dayPanel, savedIn } from "./pages.js";
 import { isOpen, locks } from "./journal.js";
@@ -101,6 +102,23 @@ export const SHEETS = {
   coin(x) {
     return `<form data-form="coin" class="stack">${bar(esc(x.name))}${seg("f-way", [["in", "Put in"], ["out", "Take out"]], x.f.way)}${field("f-amt", "Amount", `<input id="f-amt" name="amount" data-as="num" inputmode="decimal" value="${esc(x.f.amount ?? "")}" required>`)}<div class="btns"><button class="btn">${x.f.way === "out" ? "Take it out" : "Add it"}</button></div></form>`;
   },
+  owed(x) {
+    const t = tasks().find((k) => k.id === x.id); if (!t) return `${bar("Due date", true)}<p>Tally doesn’t have this one anymore.</p>`;
+    return `${bar(esc(t.title), true)}<p>Due <b>${midSentence(t.date)}</b>${t.amount ? `, ${money(t.amount)}` : ""}.${t.paid ? " Tally has it as paid." : ""}</p><p class="sub">This comes from Tally, so change it there. Ticking it off here is only a mark for you. It doesn’t tell Tally it’s paid.</p>`;
+  },
+  watch(x) {
+    const url = __URL__ + "/functions/v1/sleep", box = (label, v) => `<div class="copyrow"><span><small>${label}</small><code>${esc(v)}</code></span>${btn("copy", `${ic("copy", 18)} Copy`, "line", { v })}</div>`;
+    const err = x.err ? `<p class="err" role="alert">${esc(x.err)}</p>` : "";
+    if (x.on == null) return `${bar("Sleep from your watch", true)}${err || '<p class="sub">Checking…</p>'}`;
+    if (!x.on) return `${bar("Sleep from your watch", true)}${err}<p>Your Garmin already knows how you slept. It can pass that to Apple Health, and a Shortcut on your iPhone sends it here, so your Sleep page colors itself in.</p><p class="sub">It takes about 10 minutes, once. The Shortcut only sends when you slept, nothing else from Health.</p><div class="btns"><button type="button" class="btn" data-act="watch-new"${x.busy ? " disabled" : ""}>Start</button></div>`;
+    const steps = `<h3>1. Garmin to Apple Health</h3><ol class="steps"><li>In Garmin Connect, tap <b>More</b>, then <b>Settings</b>, <b>Connected Apps</b>, <b>Apple Health</b>.</li><li>Connect it and allow <b>Sleep</b>.</li></ol>
+      <h3>2. Make the Shortcut</h3><ol class="steps"><li>Open <b>Shortcuts</b> and tap <b>+</b>.</li><li>Add <b>Find Health Samples</b>. Set Type to <b>Sleep</b>, and Start Date to <b>is in the last 1 day</b>.</li><li>Add <b>Get Contents of URL</b> and paste the address. Tap the arrow, set Method to <b>POST</b> and Request Body to <b>JSON</b>.</li>
+      <li>Add four Text fields:<ul><li><b>key</b>: paste your key</li><li><b>start</b>: pick Health Samples, tap it, choose <b>Start Date</b>, Date Format <b>ISO 8601</b>, Include Time on</li><li><b>end</b>: the same, with <b>End Date</b></li><li><b>value</b>: pick Health Samples, tap it, choose <b>Value</b></li></ul></li><li>Tap play. Say yes when it asks. You should see how many hours were saved.</li></ol>
+      <h3>3. Make it run itself</h3><ol class="steps"><li>In Shortcuts, open <b>Automation</b> and tap <b>+</b>, then <b>App</b>.</li><li>Pick <b>Garmin Connect</b>, <b>Is Closed</b>, <b>Run Immediately</b>, and choose your Shortcut.</li><li>Each morning, open Garmin Connect for a moment and close it.</li></ol>`;
+    const last = x.used ? `<p>Last heard from it ${new Date(x.used).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}: ${esc(x.said)}</p>` : '<p class="sub">Nothing has arrived yet.</p>';
+    return `${bar("Sleep from your watch", true)}${err}${last}${x.key ? `${box("Address", url)}${box("Your key, shown only once", x.key)}${steps}` : ""}
+      <div class="btns">${btn("watch-look", "Check again", "line")}${x.key ? "" : btn("watch-new", "New key and steps", "line")}${btn("watch-off", "Disconnect", "quiet")}</div>${x.key ? "" : '<p class="sub">A new key stops the old one, so you’d paste it into the Shortcut again.</p>'}<p class="sub">A night you type in yourself is never changed.</p>`;
+  },
   sticker() {
     return `${bar("Stickers")}<div class="stickers">${Object.entries(STICKERS).map(([k, [name]]) => `<button type="button" data-act="scrap-sticker" data-s="${k}" aria-label="${name}">${stickerArt(k)}</button>`).join("")}</div>`;
   },
@@ -148,6 +166,8 @@ export const SHEETS = {
       <h3>Night mode</h3>${seg("night", [["off", "Off"], ["sunset", "At sunset"], ["always", "Always"]], p.night)}<p class="sub">${note}</p>
       ${p.night === "sunset" ? `<div class="btns">${ui.loc ? btn("unloc", "Forget my location", "quiet") : btn("loc", "Use my location", "line")}</div><p class="sub">${ui.loc ? "Your rough location stays on this phone." : "The time is a guess from your time zone. Your location makes it exact, and it stays on this phone."}</p>` : ""}
       <hr><h3>Reminders</h3>${remind}
+      ${signed ? `<hr><h3>Tally</h3>${x.terr || TALLY.err ? `<p class="err" role="alert">${esc(x.terr || TALLY.err)}</p>` : ""}${linked() && !x.tbusy ? `<p class="sub">Linked. Your bills and card payments show on their due dates.</p><div class="btns">${btn("tally-now", "Check now", "line")}${btn("tally-off", "Unlink", "quiet")}</div>` : `<p class="sub">Show when your bills and card payments are due. In Tally, open Settings, find Almanac, and tap Link Almanac. Then put the code here.</p><form data-form="tally" class="stack">${field("tcode", "Code from Tally", '<input id="tcode" name="tcode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" required>')}<div class="btns"><button class="btn"${x.tbusy ? " disabled" : ""}>${x.tbusy ? "Linking…" : "Link it"}</button></div></form>`}
+      <hr><h3>Sleep from your watch</h3><p class="sub">Your Garmin can fill in the Sleep page for you.</p><div class="btns">${btn("watch", "Set it up or check on it", "line")}</div>` : ""}
       <hr><h3>Account</h3>${x.err ? `<p class="err" role="alert">${esc(x.err)}</p>` : ""}${acct}${jr}<hr><p class="sub">Almanac ${__VERSION__}</p>`;
   },
 };

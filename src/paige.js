@@ -15,7 +15,7 @@ export function contextOf(d, day, now) {
   const add = (t, on) => {
     if (seen.has(t.id + on) || todos.length >= 160) return; seen.add(t.id + on);
     todos.push({ id: t.id, title: cut(t.title, 120), day: on, time: t.time == null ? null : hhmm(t.time), minutes: t.dur || undefined, kind: t.cat || "todo", repeats: t.repeat || undefined,
-      done: isDone(t, on) || undefined, amount: t.cat === "bill" && t.amount ? t.amount : undefined, notes: t.notes ? cut(t.notes, 200) : undefined });
+      done: isDone(t, on) || undefined, amount: t.cat === "bill" && t.amount ? t.amount : undefined, notes: t.notes ? cut(t.notes, 200) : undefined, ...(t.tally ? { from: "Tally, can’t be moved here" } : {}) });
   };
   for (const t of leftOver(d.tasks, day)) add(t, t.date);
   for (let i = -1; i <= 14; i++) { const on = addDays(day, i); for (const t of dayTasks(d.tasks, on)) add(t, on); }
@@ -49,7 +49,7 @@ export function check(a, d, day) {
   }
   if (a.do === "idea") return title ? { do: "idea", title, notes: cut(a.notes, 2000) } : null;
   if (a.do === "move") {
-    const t = d.tasks.find((x) => x.id === a.id); if (!t || !isDay(a.date, day) || time === undefined) return null;
+    const t = d.tasks.find((x) => x.id === a.id); if (!t || t.tally || !isDay(a.date, day) || time === undefined) return null;
     const from = t.repeat ? a.from : t.date;
     if (!isDay(from, day) || !fallsOn(t, from) || (from === a.date && time === (t.time ?? null))) return null;
     return { do: "move", id: t.id, title: t.title, from, date: a.date, time };

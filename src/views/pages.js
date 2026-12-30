@@ -125,7 +125,7 @@ function lastPage(L) {
 function billsPage() {
   const list = tasks().filter((x) => x.cat === "bill"), m = S.pmonth, t = today();
   const inMonth = (mo) => monthDays(mo).flatMap((d) => dayTasks(list, d).map((x) => ({ x, d })));
-  const block = (mo) => { const a = inMonth(mo); return `<section class="group" data-key="b${mo}"><h2>${fmtDay(mo, { month: "long" })}</h2>${a.length ? `<div class="todos">${a.map(({ x, d }) => todo(x, d, { when: fmtDay(d, { month: "short", day: "numeric" }), color: d < t && !isDone(x, d) ? "red" : "" })).join("")}</div>` : empty("Nothing due.")}</section>`; };
+  const block = (mo) => { const a = inMonth(mo); return `<section class="group" data-key="b${mo}"><h2>${fmtDay(mo, { month: "long" })}</h2>${a.length ? `<div class="todos">${a.map(({ x, d }) => todo(x, d, { when: fmtDay(d, { month: "short", day: "numeric" }), color: d < t && !isDone(x, d) && !x.tally ? "red" : "" })).join("")}</div>` : empty("Nothing due.")}</section>`; };
   return {
     head: head("Bills", "Due dates only. The rest stays in Tally.", "", `<div class="between monthbar">${round("pmonth", "prev", "Previous month", { n: -1 })}<p class="mname">${fmtDay(m, { month: "long", year: "numeric" })}</p>${round("pmonth", "next", "Next month", { n: 1 })}</div>${btn("bill-new", `${ic("plus", 18, 3)} Add a bill`, "line")}`),
     left: block(m), right: block(shiftMonth(m, 1)),

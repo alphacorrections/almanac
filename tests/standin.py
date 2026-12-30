@@ -13,6 +13,7 @@ PUSH_KEY = "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivO
 class Store:
     def __init__(self):
         self.rows, self.lock, self.last, self.mail, self.down = {}, threading.Lock(), datetime.now(timezone.utc), [], False
+        self.due, self.due_asks, self.watch = [], 0, {}   # the Tally link and the watch
         self.users, self.asked, self.replies, self.pushes, self.subs, self.plans = {}, [], [], [], {}, {}   # pAIge and reminders
 
     def now(self):  # always later than the last one handed out
@@ -58,6 +59,9 @@ def make(store):
             u, q, b = urlparse(self.path), parse_qs(urlparse(self.path).query), self.body()
             if store.down:
                 return self.send(503, {"message": "down"})
+            if u.path == "/functions/v1/almanac":   # Tally's side of the link
+                store.due_asks += 1
+                return self.send(200, {"ok": True, "items": store.due} if b.get("code") == "GOOD-CODE" else {"ok": False, "gone": True, "error": "That code doesn’t work. Make a new one in Tally’s Settings."})
             if not self.headers.get("apikey"):
                 return self.send(401, {"message": "No API key found in request"})
             if u.path == "/auth/v1/otp":
@@ -69,6 +73,15 @@ def make(store):
                 return self.send(200, self.session(b["refresh_token"][3:])) if str(b.get("refresh_token", "")).startswith("rt:") else self.send(400, {"msg": "Invalid Refresh Token"})
             if u.path == "/auth/v1/logout":
                 return self.send(204)
+            if u.path == "/functions/v1/sleep":
+                uid = self.who()
+                act = b.get("action")
+                if act == "new":
+                    store.watch[uid] = {"on": True, "used": None, "said": ""}
+                    return self.send(200, {"ok": True, "key": "ABCD-EFGH-JKMN-PQRS-TVWX"})
+                if act == "off":
+                    store.watch.pop(uid, None)
+                return self.send(200, {"ok": True, **store.watch.get(uid, {"on": False, "used": None, "said": ""})})
             if u.path.startswith("/functions/v1/"):
                 uid = self.who()
                 if not uid:
