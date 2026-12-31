@@ -429,7 +429,7 @@ def book(b, store):
     audit(p, "new entry")
     snap(p, "133-new")
     p.click('.ptile[data-v=free]')
-    ok(see(p, ".hint", "This page is all yours") and "7" in text(p, ".bfoot"), "a free page opens, on the next page of the book", text(p, ".bfoot"))
+    ok(see(p, ".hint", "This page is all yours") and "7" in text(p, ".bbar"), "a free page opens, on the next page of the book", text(p, ".bbar"))
     p.click("[data-act=scrap-tool][data-v=text]")
     ok(p.evaluate("document.activeElement.id") == "box-edit", "Text puts a box down, ready to type in")
     ok(p.evaluate("parseFloat(getComputedStyle(document.querySelector('#box-edit')).fontSize)") >= 16, "in letters big enough that an iPhone won't zoom in")
@@ -509,7 +509,7 @@ def book(b, store):
     p.click(".sheet [data-k=paper][data-v=grid]")
     audit(p, "page settings")
     p.click(".sheet form .btn:not(.quiet)")
-    ok(text(p, ".bhead h2") == "The cold beach" and p.query_selector(".spage.pp-grid") is not None, "a page can have a title and other paper")
+    ok(text(p, ".book h1.sr") == "The cold beach" and p.query_selector(".spage.pp-grid") is not None, "a page can have a title and other paper")
     ok(saved(p), "it all saves itself")
     snap(p, "139-page")
     kinds = [".k-box", ".k-sticker", ".k-tape", ".k-photo"]
@@ -550,7 +550,7 @@ def book(b, store):
     q.evaluate("document.activeElement.blur()")
     q.set_viewport_size({"width": 466, "height": 678})
     q.wait_for_function("() => document.documentElement.hasAttribute('data-fold')", timeout=6000)
-    ok(q.locator(".book .lf").count() == 1 and see(q, ".bhead h2", "The cold, cold beach"), "folding it keeps the place", text(q, ".bhead h2"))
+    ok(q.locator(".book .lf").count() == 1 and see(q, ".book h1.sr", "The cold, cold beach"), "folding it keeps the place", text(q, ".book h1.sr"))
     audit(q, "folded in the middle of a page")
     ok(saved(q), "and saves")
     q.context.close()
@@ -559,7 +559,7 @@ def book(b, store):
     index(p) if p.query_selector(".book") else unlock(p) if see(p, ".box", "locked", 500) else (tab(p, "journal"), index(p))
     p.click('.index [data-id="old-2"]')
     p.wait_for_selector(".write")
-    at = lambda: text(p, ".bfoot b")
+    at = lambda: text(p, ".bbar .no")
     seen = [at()]
     for _ in range(2):
         p.click('[data-act=jr-turn][data-n="1"]')
@@ -601,7 +601,7 @@ def book(b, store):
 
     # ---- the cover
     p.click("[data-act=jr-index]")
-    p.click(".bhead [data-act=jr-cover]")
+    p.click(".bbar [data-act=jr-cover]")
     p.fill("#f-t", "Nanda’s book")
     p.click(".sheet [data-k=c][data-v=mint]")
     p.click(".sheet [data-k=p][data-v=dots]")
@@ -628,21 +628,21 @@ def book(b, store):
     tab(m, "journal")
     m.fill("#pw", PASS)
     m.click("form[data-form=unlock] .btn")
-    m.wait_for_selector(".turning .leafing", timeout=15000)
+    m.wait_for_function("document.querySelector('.leafing') && document.getAnimations().length > 1", timeout=15000)
     m.evaluate("document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 330; })")
     turned = m.evaluate("[...document.querySelectorAll('.leafing')].map((e) => getComputedStyle(e).transform)")
     ok(all(t.startswith("matrix3d") for t in turned), "the cover swings open", str(turned))
     snap(m, "144-opening", "open")
-    ok(m.locator("#app .index").count() == 1 and m.evaluate("document.querySelectorAll('.turning [id], .turning [data-act]').length") == 0, "the picture of the page that turns can't be tapped")
+    ok(m.locator("#app .index").count() == 1 and m.evaluate("document.querySelectorAll('.turning [id]:not(pattern), .turning [data-act]').length") == 0, "the picture of the page that turns can't be tapped")
     m.evaluate("document.getAnimations().forEach((a) => a.play())")
     m.wait_for_selector(".turning", state="detached", timeout=5000)
     m.click('.index [data-id="old-2"]')
-    m.wait_for_selector(".turning .leafing")
+    m.wait_for_function("document.querySelector('.leafing') && document.getAnimations().length > 1")
     m.evaluate("document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 250; })")
     snap(m, "145-turning", "open")
     m.evaluate("document.getAnimations().forEach((a) => a.play())")
     for _ in range(6):   # faster than the pages can turn
-        m.evaluate("document.querySelector('[data-act=jr-turn][data-n=\"1\"], .bfoot [data-act=jr-new]').click()")
+        m.evaluate("document.querySelector('[data-act=jr-turn][data-n=\"1\"], .bbar [data-act=jr-new]').click()")
         if m.query_selector(".sheet"):
             close(m)
     m.wait_for_selector(".turning", state="detached", timeout=5000)
@@ -651,6 +651,72 @@ def book(b, store):
     m.wait_for_selector(".nav", timeout=6000)
     ok(m.query_selector(".book") is None and m.query_selector(".t-today[aria-current]") is not None, "closing it swings the cover shut and goes back to Today")
     ctx.close()
+
+    # ---- a finger carries the page, with real touches: the page under the finger is swapped for its picture partway
+    for size, dx in (("open", 300), ("fold", 300), ("side", 380)):
+        ctx = b.new_context(viewport=dict(zip(("width", "height"), SIZES[size])), device_scale_factor=2, has_touch=True, reduced_motion="no-preference", timezone_id="America/New_York", locale="en-US")
+        ctx.add_init_script("for (const k of ['width','height']) Object.defineProperty(screen, k, { get: () => ({ width: 466, height: 678 })[k] }); Object.defineProperty(navigator, 'standalone', { get: () => true });")
+        m = ctx.new_page()
+        m.errors = []
+        m.on("pageerror", lambda e: m.errors.append(str(e)))
+        m.clock.set_fixed_time(DAY)
+        m.goto(APP)
+        m.wait_for_selector(".nav")
+        e2e.sign_in(m, you)
+        e2e.synced(m)
+        close(m)
+        tab(m, "journal")
+        m.evaluate("() => { window.seen = []; new MutationObserver(() => { const b = document.querySelector('.book'), a = b && b.dataset.at; if (a && seen[seen.length - 1] !== a) seen.push(a); }).observe(document.querySelector('#app'), { childList: true, subtree: true, attributes: true }); }")
+        m.fill("#pw", PASS)
+        m.click("form[data-form=unlock] .btn")
+        m.wait_for_selector(".book[data-at=index]", timeout=15000)
+        ok(m.evaluate("seen") == ["cover", "index"], f"{size}: the cover comes first, with no blank page before it", str(m.evaluate("seen")))
+        m.wait_for_selector(".turning", state="detached", timeout=5000)
+        touch = ctx.new_cdp_session(m)
+        w, h = SIZES[size]
+        y, x = h * 0.72, w * 0.78 if size != "side" else w * 0.7
+
+        def finger(kind, at_x):
+            touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if kind == "touchEnd" else [{"x": at_x, "y": y, "id": 1}]})
+            m.wait_for_timeout(28)
+
+        def carry(start, by, slow=True):
+            finger("touchStart", start)
+            for i in range(1, 11 if slow else 5):
+                finger("touchMove", start + by * i / (10 if slow else 4))
+            if slow:   # held still before letting go, so it isn't a flick
+                for _ in range(9):
+                    finger("touchMove", start + by)
+        spot_of = lambda: m.evaluate("(() => { const a = document.getAnimations().filter((x) => x.effect.target.classList.contains('leafing')); return a.length ? [a[0].playState, Math.round(a[0].currentTime)] : null; })()")
+        carry(x, -dx * 0.3)
+        a = spot_of()
+        ok(a and a[0] == "paused" and a[1] > 20, f"{size}: a page follows the finger", str(a))
+        snap(m, f"146-{size}-held", size)
+        carried = m.evaluate("document.querySelector('.book').dataset.at")
+        finger("touchEnd", 0)
+        m.wait_for_selector(".turning", state="detached", timeout=4000)
+        ok(carried == "page" and m.query_selector(".book[data-at=index]") is not None, f"{size}: let go early, it falls back", str(carried))
+        carry(x, -dx * 0.85)
+        b2 = spot_of()
+        ok(b2 and b2[1] > a[1], f"{size}: further across, it's further over", f"{a} {b2}")
+        finger("touchEnd", 0)
+        m.wait_for_selector(".turning", state="detached", timeout=4000)
+        ok(m.query_selector(".book[data-at=page]") is not None, f"{size}: carried far enough, it turns")
+        carry(w * 0.2, dx * 0.4, slow=False)   # a quick flick back
+        finger("touchEnd", 0)
+        m.wait_for_selector(".turning", state="detached", timeout=4000)
+        ok(m.query_selector(".book[data-at=index]") is not None, f"{size}: a flick is enough too")
+        m.click("[data-act=jr-new]")
+        m.click('.ptile[data-v=free]')
+        m.wait_for_selector(".turning", state="detached", timeout=5000)
+        name = m.evaluate("document.querySelector('.fpage').dataset.key")
+        y = h * 0.9 if size == "side" else h * 0.8
+        carry(w * 0.55 if size != "side" else w * 0.2, dx * 0.12)
+        finger("touchEnd", 0)
+        m.wait_for_selector(".turning", state="detached", timeout=4000)
+        ok(m.evaluate("(document.querySelector('.fpage') || { dataset: {} }).dataset.key") == name, f"{size}: a new blank page isn't lost by starting to turn it and changing your mind")
+        ok(not m.errors, f"{size}: no errors from any of that", str(m.errors))
+        ctx.close()
 
     # ---- every screen
     for size in SIZES:

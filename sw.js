@@ -2,7 +2,7 @@
    1. Lets the app open with no signal. Online, the page is always fetched fresh, so updates arrive the usual way.
    2. Shows reminders. A push arrives empty; this asks Almanac's server what to show for this device, then shows it.
    Nothing from the planner is kept here. */
-var CACHE = 'almanac-3';
+var CACHE = 'almanac-4';
 var SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'fonts/shantell-sans.woff2', 'fonts/caveat-brush.woff2'];
 var BASE = new URL(self.location.href).searchParams.get('u') || '';
 var FN = /^https?:\/\//.test(BASE) ? BASE + '/functions/v1/push' : '';

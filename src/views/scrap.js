@@ -1,6 +1,7 @@
 // The free side of a journal entry: text boxes, photos, stickers, tape and doodles, placed by hand.
 // Places are in page units. The page is 1000 wide and 1300 tall, whatever size the screen is.
 import { ic } from "../icons.js";
+import { lay } from "../layout.js";
 import { S, btn, chip, esc, round } from "../ui.js";
 import { HEX, STICKERS } from "./stickers.js";
 import { BRUSHES, INKS, WIDTHS, inkArt, inkCached, inkDefs, inkOf } from "./inks.js";
@@ -45,10 +46,10 @@ function piece(e, sel, edit) {
 }
 
 /** The tools for the free page. They sit under it, or down its side where the screen is short. */
-function kit(A, inks) {
+function kit(A, inks, big) {
   const tool = (v, icon, name) => `<button type="button" class="tool" data-act="scrap-tool" data-v="${v}">${ic(icon, 22)}<span>${name}</span></button>`, undo = A.past.length || inks ? `<button type="button" class="tool" data-act="ink-undo">${ic("undo", 22)}<span>Undo</span></button>` : "";
   if (A.tool) { const erase = A.tool === "erase"; return `<div class="kit drawing" role="group" aria-label="Drawing"><button type="button" class="tool" data-act="scrap-tool" data-v="${erase ? "draw" : "erase"}" aria-pressed="${erase}">${ic("rub", 22)}<span>Eraser</span></button>${undo}<button type="button" class="tool strong" data-act="scrap-tool" data-v="">${ic("check", 22, 3)}<span>Done</span></button></div>`; }
-  return `<div class="kit" role="group" aria-label="Add to the page">${tool("text", "type", "Text")}${tool("sticker", "smile", "Stickers")}<label class="tool filechip">${ic("image", 22)}<span>Photo</span><input type="file" id="scrap-file" accept="image/*" class="sr"></label>${tool("tape", "tape", "Tape")}${tool("draw", "pen", "Draw")}</div>`;
+  return `<div class="kit" role="group" aria-label="Add to the page">${tool("text", "type", "Text")}${tool("sticker", "smile", "Stickers")}<label class="tool filechip">${ic("image", 22)}<span>Photo</span><input type="file" id="scrap-file" accept="image/*" class="sr"></label>${tool("tape", "tape", "Tape")}${tool("draw", "pen", "Draw")}${lay === "two" && !big ? `<button type="button" class="tool" data-act="jr-big" aria-label="Make the free page bigger">${ic("expand", 22)}<span>Bigger</span></button>` : ""}</div>`;
 }
 function pens(A) {
   const wave = "M8 26L18 14L30 30L42 14L54 28L60 18", erase = A.tool === "erase";
@@ -74,5 +75,5 @@ export function freePage(p, big = false) {
       ${art.filter((e) => e.k !== "ink").map((e) => piece(e, e === sel, e === sel && A.edit)).join("")}
       ${art.length || A.tool ? "" : `<p class="hint">This page is all yours. Tap Text to write anywhere, or add stickers, photos and tape. Then drag them where you want.</p>`}
     </div>${sel && !A.edit ? `<div class="frame" id="frame" data-for="${esc(sel.id)}" aria-hidden="true"><i class="grip spin" data-grip="spin">${ic("turn", 15, 2.6)}</i><i class="grip size" data-grip="size">${ic("expand", 15, 2.6)}</i></div>` : ""}</div></div>
-    ${sel && !A.tool && sel.k === "box" ? panes(A) : kit(A, inks.length)}${A.tool ? pens(A) : sel ? picks(sel, A) : ""}</section>`;
+    ${sel && !A.tool && sel.k === "box" ? panes(A) : kit(A, inks.length, big)}${A.tool ? pens(A) : sel ? picks(sel, A) : ""}</section>`;
 }

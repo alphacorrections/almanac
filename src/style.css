@@ -6,7 +6,7 @@
   --pink: #FFA9CB; --coral: #FFB59C; --butter: #FFDF80; --mint: #A9E5C6; --sky: #A8D8F9; --lilac: #CBBAFA; --sand: #E6D8C5; --teal: #A5E0DF; --red: #FF9C95;
   --white: #FFFFFF; --berry: #D6457F; --tomato: #E4574C; --sunny: #F2A93B; --forest: #3E9B74; --ocean: #3C7DD9; --grape: #7D56CC; --cocoa: #8D5F40;
   --markink: #2E2147; --mink: #2E2147; --sheet: #FFFFFF; --flap: var(--butter); --blush: var(--pink);
-  --top: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: 0px; --safe-r: 0px; --shift: 0px;
+  --top: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: 0px; --safe-r: 0px; --shift: 0px; --lip: 0px;
   --hand: "Shantell Sans", "Comic Sans MS", ui-rounded, system-ui, sans-serif; --brush: "Caveat Brush", "Shantell Sans", cursive;
   --wob: 14px 18px 15px 19px / 18px 14px 19px 15px; --pill: 26px 30px 27px 31px / 30px 26px 31px 27px;
   --dots: radial-gradient(var(--dot) 1.1px, transparent 1.5px); --dotsize: 18px 18px; --dotpos: 0 0;
@@ -27,7 +27,8 @@
 html { background: var(--ground); -webkit-text-size-adjust: 100%; }
 body { margin: 0; min-height: max(100dvh, var(--ih, 0px)); color: var(--ink); font: 500 16px/1.4 var(--hand); overflow-wrap: anywhere;
   background-color: var(--ground); background-image: var(--dots); background-size: var(--dotsize); background-position: var(--dotpos); }
-body.held { overflow: hidden; }
+/* Behind a pop-up the page is pinned where it was scrolled to. Hiding the overflow instead makes iOS slide everything fixed off the screen. */
+body.held { position: fixed; left: 0; right: 0; }
 /* On other iPhones the clock is white text across the top, so it gets a dark strip to sit on. The Duo's clock has its own pill. */
 html:not([data-duo]) body::before { content: ""; position: fixed; z-index: 6; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); background: var(--bar); }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -512,12 +513,20 @@ button.garland { width: 100%; min-height: 46px; align-items: center; } .garland 
 [data-lay=two] .page > .headblock > .garland { width: calc(50% - 14px); }
 
 /* ---------- the journal as a book: the whole screen, a cover, and pages that turn ---------- */
-[data-book] body { overflow: hidden; background-image: none; background-color: color-mix(in srgb, var(--ground) 82%, var(--ink)); }
+[data-book] body { position: fixed; top: 0; left: 0; right: 0; background-image: none; background-color: color-mix(in srgb, var(--ground) 82%, var(--ink)); }
 [data-theme=night][data-book] body { background-color: #0F1130; }
-.book { overflow: hidden; overflow: clip; grid-template-columns: minmax(0, 1fr); height: var(--ih, 100dvh); padding: calc(var(--top) + 6px) 0 calc(var(--safe-b) * .6 + 4px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 6px; }
-.book[data-at=cover] { grid-template-rows: minmax(0, 1fr); }
-.bhead { min-height: 46px; padding: 0 10px; display: flex; align-items: center; gap: 8px; } .bhead h2 { flex: 1; min-width: 0; font-size: 25px; } .bhead .tools { gap: 6px; } .clip1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.leaves { min-height: 0; position: relative; margin: 0 6px; padding: 5px 7px 7px 5px; border: 2px solid var(--ink); border-radius: 8px 18px 18px 8px; background: var(--cover); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.book { overflow: hidden; overflow: clip; height: var(--ih, 100dvh); padding: calc(var(--top) + 4px) 0 calc(var(--safe-b) * .4 + 2px); display: grid; grid-template: minmax(0, 1fr) 46px / minmax(0, 1fr); gap: 4px; }
+.book[data-at=cover] { grid-template-rows: minmax(0, 1fr); padding-bottom: 10px; }
+.clip1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bbar { position: relative; z-index: 5; min-width: 0; padding: 0 8px; display: flex; align-items: center; justify-content: space-between; } .bbar .round { flex: none; } .bbar .no { font: 400 22px/1 var(--brush); } .bbar .gap { flex: 1; }
+.bbar .nos { min-width: 44px; display: flex; flex-direction: column; align-items: center; } .bbar #jr-state { font-size: 11.5px; line-height: 1.1; } #jr-state:empty { display: none; }
+.bbar .half { flex: 1 1 0; min-width: 0; padding: 0 4px; display: flex; align-items: center; gap: 6px; } .bbar .half + .half { padding-left: 14px; } .bbar .half:first-child { padding-right: 14px; } .half #jr-state { font-size: 13px; }
+/* wide, or on its side: the bar goes down the right edge, under the clock on the Duo */
+:is([data-lay=wide], [data-short]) .book { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 62px; gap: 0; padding-bottom: 5px; } :is([data-lay=wide], [data-short]) .book[data-at=cover] { padding-bottom: 10px; }
+:is([data-lay=wide], [data-short]) .bbar { flex-direction: column; justify-content: flex-start; gap: 8px; padding: 6px 0 calc(var(--safe-b) * .5 + 4px); min-height: 0; overflow-y: auto; scrollbar-width: none; } [data-short] .bbar { gap: 3px; padding-top: 2px; } .bbar .gap { min-height: 0; }
+/* Open, the band across the top takes no taps, but paper can still run under it */
+[data-duo]:is([data-lay=two], [data-lay=wide]) .book { padding-top: 4px; } [data-duoside] .book { grid-template-columns: minmax(0, 1fr) 78px; } [data-duoside] .book[data-at=cover] { grid-template-columns: minmax(0, 1fr); padding-right: 78px; } [data-duoside] .bbar { padding-top: 112px; }
+.leaves { min-height: 0; position: relative; margin: 0 4px; padding: 4px 7px 6px 4px; border: 2px solid var(--ink); border-radius: 8px 18px 18px 8px; background: var(--cover); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 [data-at=cover] .leaves { background: none; border-color: transparent; }
 .lf { position: relative; min-width: 0; min-height: 0; background-color: var(--paper); color: var(--ink); border-radius: 3px 12px 12px 3px; overflow: hidden; }
 /* the paper bends into the binding, and a few page edges show down the outside */
@@ -528,8 +537,10 @@ button.garland { width: 100%; min-height: 46px; align-items: center; } .garland 
 .lf.flow > * + *, .lf.front > * + * { margin-top: 16px; } .lf h1 { font-size: 40px; }
 .lf.flow::after, .lf.front::after { display: none; }
 .lf .leafpage { padding: 0; border: 0; background: none; } .ptitle { width: 100%; min-height: 48px; padding: 0; border: 0; border-bottom: 2px dotted var(--dot); border-radius: 0; background: none; font: 400 30px/1.1 var(--brush); outline-offset: 4px; }
-.bfoot { min-height: 46px; padding: 0 10px; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; } .bfoot > div { display: flex; align-items: baseline; justify-content: center; gap: 10px; } .bfoot b { font: 400 22px/1 var(--brush); }
-.bfoot.spread2 { grid-template-columns: 1fr 1fr; padding: 0 12px; } .bfoot.spread2 > div { align-items: center; justify-content: flex-start; } .bfoot.spread2 > div:last-child { justify-content: flex-end; }
+.dayline b { font-weight: inherit; } .dayline i { font-style: normal; }
+/* the day goes up in that band, in big letters, and the first thing to tap starts just under it */
+[data-duo]:is([data-lay=two], [data-lay=wide]) .dayline { min-height: calc(var(--top) - 27px); display: flex; flex-direction: column; justify-content: flex-end; } [data-duo]:is([data-lay=two], [data-lay=wide]):not([data-short]) .dayline b { font: 400 34px/1 var(--brush); color: var(--ink); } [data-duo]:is([data-lay=two], [data-lay=wide]):not([data-short]) .dayline i { display: none; }
+[data-short] .dayline { display: block !important; min-height: 0 !important; }
 .newrow .btn.big { flex: 1; min-width: 180px; }
 
 /* the index: names, dots, page numbers */
@@ -541,16 +552,21 @@ button.garland { width: 100%; min-height: 46px; align-items: center; } .garland 
 .mdays .on::before { background: var(--cover); border-color: var(--ink); z-index: 0; } .mdays .on { color: var(--markink); isolation: isolate; } .mdays .on::before { z-index: -1; } .mdays .today::before { border: 2px dashed var(--ink); } .mdays [disabled] { opacity: .35; }
 
 /* the free page fits whatever room is left, and its tools go under it or beside it */
-.fpage { overflow: visible; background-image: radial-gradient(var(--dot) 1.1px, transparent 1.5px); background-size: 18px 18px; display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); padding: 8px 8px 4px 14px; gap: 6px; }
+.fpage { overflow: visible; background-image: radial-gradient(var(--dot) 1.1px, transparent 1.5px); background-size: 18px 18px; display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); padding: max(8px, calc(var(--lip) - 11px)) 8px 4px 14px; gap: 6px; }
 .stagebox { min-width: 0; min-height: 0; container-type: size; display: grid; place-items: start center; } .fit { position: relative; width: min(100cqw, calc(100cqh / 1.3)); aspect-ratio: 10 / 13; }
 .kit { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; } .tool { min-height: 52px; min-width: 46px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 600; line-height: 1.1; text-align: center; } .tool.filechip { cursor: pointer; }
 .tool[aria-pressed=true] { background: var(--soft); box-shadow: inset 0 0 0 2px var(--ink); } .tool.strong { background: var(--btn); color: var(--btnfg); }
-.tray { min-width: 0; } .tray .swipe { margin: 0; padding: 4px 2px; } 
-.panes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; } .panes .tool { flex-direction: row; min-height: 44px; font-size: 13px; gap: 5px; } .bar1 { width: 2px; align-self: stretch; margin: 4px 0; background: var(--dot); }
+.tray { min-width: 0; } .tray .swipe { margin: 0; padding: 4px 2px; gap: 5px; }
+
+.panes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; } .panes .tool { flex-direction: row; font-size: 13px; gap: 5px; } .bar1 { width: 2px; align-self: stretch; margin: 4px 0; background: var(--dot); }
 [data-lay=two] .panes .tool { flex-direction: column; min-height: 52px; font-size: 12px; gap: 2px; }
-:is([data-fold], [data-short], [data-lay=wide]) .fpage { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 68px; } :is([data-fold], [data-short], [data-lay=wide]) .tray { grid-column: 1 / -1; }
-:is([data-fold], [data-short], [data-lay=wide]) :is(.kit, .panes) { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; overflow-y: auto; scrollbar-width: none; } :is([data-fold], [data-short], [data-lay=wide]) :is(.kit, .panes) .tool { flex: none; } :is([data-fold], [data-short], [data-lay=wide]) .panes .tool { flex-direction: column; min-height: 52px; font-size: 12px; gap: 2px; }
-[data-short] .panes { gap: 2px; } [data-short] .panes .tool { min-height: 46px; gap: 1px; }
+[data-duo]:is([data-lay=two], [data-lay=wide]) { --lip: calc(var(--top) + 2px); } .stagebox { align-items: start; }
+/* closed Duo, one short page, or one big page: the tools go down the side */
+:is([data-fold], [data-short][data-lay=one]) .fpage, .fpage.big { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 68px; } :is([data-fold], [data-short][data-lay=one]) .tray, .big .tray { grid-column: 1 / -1; }
+:is([data-fold], [data-short][data-lay=one]) :is(.kit, .panes), .big :is(.kit, .panes) { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; overflow-y: auto; scrollbar-width: none; } :is([data-fold], [data-short][data-lay=one]) :is(.kit, .panes) .tool, .big :is(.kit, .panes) .tool { flex: none; } :is([data-fold], [data-short]) .panes .tool, .big .panes .tool { flex-direction: column; min-height: 52px; font-size: 12px; gap: 2px; }
+[data-short] .panes { gap: 2px; } [data-short] .panes .tool { min-height: 46px; gap: 1px; } [data-short] .kit .tool { min-height: 46px; }
+/* two pages side by side and not much height: the choices float over the bottom of the other page, so the paper never has to shrink */
+:is([data-lay=wide], [data-short][data-lay=two]) .book:not([data-big]) .tray { position: absolute; z-index: 6; right: calc(100% + 12px); bottom: 8px; width: calc(100% - 16px); padding: 5px 6px; border: 2px solid var(--ink); border-radius: var(--wob); background: var(--paper); }
 
 /* what's picked, and its handles */
 .frame { position: absolute; left: 0; top: 0; pointer-events: none; outline: 2px dashed var(--ink); outline-offset: 5px; z-index: 3; }
@@ -563,16 +579,16 @@ button.garland { width: 100%; min-height: 46px; align-items: center; } .garland 
 .el.editing { outline: 2px solid var(--ink); outline-offset: 4px; z-index: 4; cursor: text; }
 
 /* the closed Duo: the clock pill hangs into the top right corner, so pages flow round it and the tools sit under it */
-[data-fold] .bhead { padding-right: 88px; } [data-fold] .lf.flow::before { content: ""; float: right; width: 64px; height: 186px; } [data-fold] .lf.flow > *, [data-fold] .lf.flow .leafpage > * { max-width: none; } [data-fold] .lf .under, [data-fold] .index { clear: right; } [data-fold] .lf .leafpage .write { border: 0; padding: 0 2px; border-radius: 0; background-color: transparent; }
-[data-fold] :is(.kit, .panes) { padding-top: 186px; } [data-fold] .lf .leafpage > header { display: flow-root; } [data-fold]:has([data-mode=pick]) .kit { gap: 0; } [data-fold] [data-mode=pick] .kit .tool { min-height: 46px; } [data-fold] .covering { padding-right: 0; }
+[data-fold] .lf.flow::before { content: ""; float: right; width: 64px; height: 226px; } [data-fold] .lf.flow > *, [data-fold] .lf.flow .leafpage > * { max-width: none; } [data-fold] .lf .under { clear: right; } [data-fold] .index li { display: flow-root; } [data-fold] .lf .leafpage .write { border: 0; padding: 0 2px; border-radius: 0; background-color: transparent; }
+[data-fold] :is(.kit, .panes) { padding-top: 230px; } [data-fold] .lf .leafpage > header { display: flow-root; } [data-fold]:has([data-mode=pick]) .kit { gap: 0; } [data-fold] [data-mode=pick] .kit .tool { min-height: 46px; } [data-fold] .covering { padding-right: 0; }
 /* open like a book, or sideways: two pages with the fold or the binding between them */
 :is([data-lay=two], [data-lay=wide]) .leaves:has(.left) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-radius: 16px; padding: 6px 8px 8px; } :is([data-lay=two], [data-lay=wide]) .lf.left { border-radius: 12px 3px 3px 12px; }
 .lf.left::after { left: auto; right: 0; background: linear-gradient(270deg, rgb(46 33 71 / .2), rgb(46 33 71 / .06) 45%, transparent); } .lf.left.flow, .lf.left.front { padding: 16px 26px 24px 16px; } .lf.left:is(.flow, .front) { background-image: linear-gradient(270deg, rgb(46 33 71 / .2), rgb(46 33 71 / .06) 12px, transparent 26px), radial-gradient(var(--dot) 1.1px, transparent 1.5px); }
 .leaves:has(.left)::before { content: ""; position: absolute; top: 12px; bottom: 12px; left: 1px; width: 5px; background: repeating-linear-gradient(90deg, var(--paper) 0 1.5px, var(--dot) 1.5px 2.5px); border-radius: 4px 0 0 4px; } [data-at=cover] .leaves::before { display: none; }
-[data-lay=wide] .book { max-width: 1180px; margin: 0 auto; } [data-duoside] .bhead { padding-right: 76px; } [data-lay=two] .bhead h2 { flex: 0 1 calc(50% - 110px); } [data-lay=two] .bhead .tools { margin-left: auto; }
+[data-lay=wide] .book { max-width: 1180px; margin: 0 auto; }
 [data-lay=two] body[data-sheet=sticker] .sheet { left: 0; right: calc(50% + 14px); border-right: 2px solid var(--ink); border-left: 0; border-radius: 0 26px 0 0 / 0 30px 0 0; }
 .lf.desk { background: none; } .lf.desk::after { display: none; } .notes.afloat { position: fixed; z-index: 8; left: 12px; right: 12px; bottom: 70px; max-width: 420px; margin: 0 auto; }
-[data-book] #toast { bottom: calc(var(--safe-b) * .6 + 3px); }
+[data-book] #toast { bottom: calc(var(--safe-b) * .4 + 56px); } [data-book]:is([data-lay=wide], [data-short]) #toast { bottom: 14px; } [data-book][data-lay=wide] #toast { right: 100px; }
 
 /* the cover */
 .covering { background: none; overflow: visible; } .covering::after { display: none; } .opens { position: absolute; inset: 0; width: 100%; } .jcover { position: relative; width: 100%; height: 100%; border: 2.5px solid var(--ink); border-radius: 8px 24px 24px 8px; background-color: var(--cover); color: #2E2147; container-type: size; box-shadow: 4px 5px 0 -1px var(--paper), 4px 5px 0 1px var(--ink); overflow: hidden; }
@@ -582,10 +598,11 @@ button.garland { width: 100%; min-height: 46px; align-items: center; } .garland 
 .onit span { position: absolute; width: 21%; } .onit svg { display: block; width: 100%; height: auto; overflow: visible; } .onit .s0 { left: 17%; bottom: 13%; transform: rotate(-9deg); width: 25%; } .onit .s1 { left: 47%; bottom: 25%; transform: rotate(8deg); width: 24%; } .onit .s2 { left: 21%; bottom: 40%; transform: rotate(6deg); width: 17%; } .onit .s3 { left: 60%; bottom: 7%; transform: rotate(-6deg); width: 18%; } .onit .s4 { left: 62%; bottom: 45%; transform: rotate(-10deg); width: 16%; }
 .shutbook { width: 172px; height: 222px; margin: 4px auto 0; } .tryon { width: 168px; height: 216px; margin: 0 auto; } [data-fold] .shutbook { margin-left: 100px; } .stickers [aria-pressed=true] { border: 2px solid var(--ink); background: var(--soft); }
 
-/* a page turning */
-.turning { position: fixed; inset: 0; z-index: 7; pointer-events: none; perspective: 1900px; perspective-origin: 50% 42%; overflow: hidden; } .room { position: absolute; inset: 0; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; }
-.sheetof { position: fixed; transform-style: preserve-3d; -webkit-transform-style: preserve-3d; } .leafface { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; } .leafface > .lf { width: 100%; height: 100%; } .leafface.verso { transform: rotateY(180deg); } .leafface.blank { background: var(--paper); border-radius: 3px 12px 12px 3px; }
-.leafing .leafface.recto { box-shadow: 0 0 30px rgb(20 14 40 / .22); }
+/* a page turning: flat pictures of the pages, each its own layer, moved only by transform and opacity */
+.turning { position: fixed; inset: 0; z-index: 7; pointer-events: none; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.turning > * { position: absolute; } .turning .leafing, .turning .dim { will-change: transform, opacity; } .turning .halfbook { overflow: hidden; } .turning .sheetof > .lf { width: 100%; height: 100%; } .turning .lf { overflow: hidden; background-attachment: scroll !important; }
+.dim { position: absolute; inset: 0; z-index: 3; opacity: 0; background: rgb(24 16 48); border-radius: 12px; pointer-events: none; } .turning .el.sel { outline: 0; }
+[data-opening] #app .leaves { clip-path: inset(-6px -6px -6px 50%); } .bbar { transition: opacity .25s; } [data-closing] #app .leaves { visibility: hidden; } [data-opening] .bbar { opacity: 0; transition: none; }
 
 /* choosing an entry, paper and stickers */
 .ptile { width: 100%; min-height: 96px; padding: 12px; border: 2px solid var(--ink); border-radius: var(--wob); display: flex; align-items: center; gap: 14px; } .ptile:active { background: var(--soft); } .ptile .txt b { font: 400 24px/1.15 var(--brush); }

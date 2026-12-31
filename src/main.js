@@ -60,7 +60,7 @@ function clearPill() {
   if (!document.documentElement.hasAttribute("data-fold")) return;
   const lf = $(".book .lf.flow"); if (lf) { const top = lf.getBoundingClientRect().top - lf.scrollTop; for (const el of lf.querySelectorAll(":scope > *, .leafpage > *, .ixm")) { const y = el.getBoundingClientRect().top + lf.scrollTop; if (y >= 250 || top > 250) break; if (y > 204) el.classList.add("under"); } return; }
   for (const el of document.querySelectorAll(".page > *, :is(.pane, .full, .notes, .group, .todos, .jobs, .jarlist, .leafpage) > *")) {
-    const y = el.getBoundingClientRect().top + scrollY;
+    const y = el.getBoundingClientRect().top + scrollY + (frozen || 0);
     if (y >= 250) break;
     if (y > 204) el.classList.add("under");
   }
@@ -75,11 +75,19 @@ function sheet(kind, x = {}) {
   if (!S.sheet) opener = document.activeElement;
   S.sheet = { kind, ...x, was: x.f && JSON.stringify(x.f) }; drawSheet(true);
 }
+/** Keeps the page behind a pop-up still. The page is pinned where it was scrolled to, so there's nothing left to scroll.
+ *  Hiding the overflow instead is what iOS gets wrong in a Home Screen app: once you've scrolled, everything fixed to the
+ *  screen, the pop-up too, slides up by that much (WebKit bug 259568). */
+let frozen = null;
+function freeze(on) {
+  const b = document.body; if (on === (frozen != null)) return;
+  if (on) { frozen = scrollY; b.style.top = -frozen + "px"; b.classList.add("held"); } else { const y = frozen; frozen = null; b.classList.remove("held"); b.style.top = ""; scrollTo(0, y); }
+}
 function drawSheet(fresh) {
-  const el = $("#sheet"), x = S.sheet; if (!x) { morph(el, ""); document.body.classList.remove("held"); delete document.body.dataset.sheet; return; }
-  document.body.dataset.sheet = x.kind;
+  const el = $("#sheet"), x = S.sheet; if (!x) { morph(el, ""); delete document.body.dataset.sheet; freeze(false); return; }
+  document.body.dataset.sheet = x.kind; freeze(true);
   morph(el, `<div class="shade" data-act="shade" data-key="shade"></div><section class="sheet" data-key="sheet-${x.kind}" role="dialog" aria-modal="true" aria-label="${NAMES[x.kind]}" tabindex="-1">${SHEETS[x.kind](x)}</section>`);
-  document.body.classList.add("held"); grow();
+  grow();
   if (fresh) { const box = $(".sheet", el), first = x.f && !x.id && $("input", box); box.scrollTop = 0; (first && !["gallery", "sticker", "hard", "art", "deco", "cover", "jpage"].includes(x.kind) ? first : box).focus({ preventScroll: true }); }
 }
 function close() { S.sheet = null; drawSheet(); if (opener && opener.isConnected) opener.focus({ preventScroll: true }); opener = null; }
@@ -90,7 +98,7 @@ function toast(text, undo) {
 }
 
 /* ---------- moving around ---------- */
-const topOf = () => scrollTo(0, 0);
+const topOf = () => { if (frozen != null) { frozen = 0; document.body.style.top = "0px"; } scrollTo(0, 0); };
 function openLeaf(id) {
   if (S.sheet) close();
   S.tab = "pages"; S.leaf = id; S.show = "all"; S.pick = today(); S.pmonth = monthOf(today());
@@ -159,18 +167,25 @@ function jrSave() {
   return jrLine;
 }
 function jrDrop() { const p = jr.pages.get(jr.open); if (p && p.fresh && !p.dirty) jr.pages.delete(jr.open); } // opened but never written in
-/** Goes somewhere in the book, as a page turn. to = { at, open, side }. */
-function bookTo(to, dir, more) {
-  boxDone(); jrSave(); clearTimeout(jr.timer);
+/** Goes somewhere in the book, as a page turn. to = { at, open, side }. With held, a finger carries the page and may put it back. */
+function bookTo(to, dir, more = {}) {
+  boxDone(); jrSave(); clearTimeout(jr.timer); const was = { at: jr.at, open: jr.open, side: jr.side }, page = jr.pages.get(jr.open), past = A.past;
+  const undo = () => { if (page && !jr.pages.has(was.open)) jr.pages.set(was.open, page); Object.assign(jr, was); A.past = past; render(); };
   return turn(() => {
     if (to.open !== jr.open) { jrDrop(); jr.state = ""; } Object.assign(jr, { open: null, side: "w" }, to); A.sel = A.tool = null; A.edit = false; A.past = []; render(); topOf();
-  }, dir, more);
+  }, dir, { ...more, undo });
+}
+/** Where turning one page leads from here, or nothing at either end of the book. */
+function nextStop(n) {
+  const all = entries(), i = jr.at === "index" ? -1 : placeOf(jr.open), one = lay === "one", to = (k, side) => ({ at: "page", open: all[k].id, side });
+  if (n > 0) return i >= 0 && one && jr.side !== "f" ? to(i, "f") : i + 1 < all.length ? to(i + 1, "w") : null;
+  return i < 0 ? null : one && jr.side === "f" ? to(i, "w") : i ? to(i - 1, "f") : { at: "index" };
 }
 const placeOf = (id) => entries().findIndex((p) => p.id === id);
 /** Opens one entry. It turns forward or back depending on where the book is open now. */
 function jrOpen(id, side) {
   const p = jr.pages.get(id); if (!p) return; const from = jr.at === "page" ? placeOf(jr.open) : -1, to = placeOf(id), dir = jr.at !== "page" || to > from || (to === from && side === "f") ? 1 : -1;
-  return bookTo({ at: "page", open: id, side: side || (p.kind === "free" ? "f" : "w") }, dir, { cover: jr.at === "cover", far: jr.at !== "cover" && Math.abs(to - from) > 2 });
+  return bookTo({ at: "page", open: id, side: side || (p.kind === "free" ? "f" : "w") }, dir, { cover: jr.at === "cover" });
 }
 /** A new entry, on the page it goes on. Nothing is saved until something is put on it. */
 function jrMake(day, kind = "") {
@@ -182,8 +197,8 @@ function jrMake(day, kind = "") {
 function jrStart(day) { const old = entries().find((p) => p.day === day && p.kind !== "free"); return jrOpen(old ? old.id : jrMake(day)); }
 /** Takes the journal off the shelf: the cover shows for a moment, then it opens on the index or on one day's page. */
 function bookIn(day) {
-  if (S.tab !== "journal") S.from = S.tab; S.tab = "journal"; S.leaf = null; settle(); jrDrop(); Object.assign(jr, { at: "cover", open: null, side: "w", want: day || "", big: false }); A.sel = A.tool = null; A.edit = false; A.past = [];
-  render(); topOf(); clearTimeout(jr.timer); jr.timer = setTimeout(bookOpen, still() ? 350 : 650);
+  if (S.tab !== "journal") S.from = S.tab; S.tab = "journal"; S.leaf = null; settle(); jrDrop(); Object.assign(jr, { at: "cover", open: null, side: "w", want: day || "", big: !!ui.big }); A.sel = A.tool = null; A.edit = false; A.past = [];
+  render(); topOf(); clearTimeout(jr.timer); jr.timer = setTimeout(bookOpen, still() ? 350 : 520);
 }
 function bookOpen() { clearTimeout(jr.timer); if (jr.at !== "cover" || S.tab !== "journal" || !isOpen()) return; const day = jr.want; jr.want = ""; if (day) return jrStart(day); return bookTo({ at: "index" }, 1, { cover: true }); }
 async function bookShut() { const to = VIEWS[S.from] && S.from !== "journal" ? S.from : "today"; await bookTo({ at: "cover" }, -1, { cover: true }); if (jr.at !== "cover" || S.tab !== "journal") return; S.tab = to; jr.at = "index"; render(); topOf(); }
@@ -289,8 +304,8 @@ function rub(e, g, p) {
   g.gone += p.art.length - left.length; p.art = left;
 }
 document.addEventListener("pointerdown", (e) => {
-  if (!e.target.closest) return; const pageEl = $("#spage"), grip = e.target.closest("[data-grip]"), on = e.target.closest("#spage"), p = cur();
-  if (!p || !pageEl || (!on && !grip)) { if (e.isPrimary && jr.at !== "cover" && e.target.closest(".book .lf") && e.target !== document.activeElement && !e.target.closest(".swipe, .kit, .tray, .panes")) grab = { kind: "swipe", x: e.clientX, y: e.clientY, t: Date.now(), margin: !!e.target.closest(".fpage") }; return; }
+  if (!e.target.closest || (grab && grab.held)) return; const pageEl = $("#spage"), grip = e.target.closest("[data-grip]"), on = e.target.closest("#spage"), p = cur();
+  if (!p || !pageEl || (!on && !grip)) { if (e.isPrimary && jr.at !== "cover" && e.target.closest(".book .lf") && e.target !== document.activeElement && !e.target.closest(".swipe, .kit, .tray, .panes")) grab = { kind: "swipe", pid: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), margin: !!e.target.closest(".fpage") }; return; }
   if (e.target.id === "box-edit") return;   // writing: leave the text area to the phone
   const box = pageEl.getBoundingClientRect(), hold = () => { e.preventDefault(); try { pageEl.setPointerCapture(e.pointerId); } catch (x) { /* fine without it */ } };
   if (grip) {
@@ -307,11 +322,12 @@ document.addEventListener("pointerdown", (e) => {
   if (fingers.size === 2 && sel) { hold(); const s = span(); grab = { kind: "pinch", el: sel, d0: s.d, a0: s.a, w0: sel.w, r0: sel.r || 0, s0: sel.s || 0 }; return; }
   const el = node && p.art.find((x) => x.id === node.dataset.el); hold();
   if (el) { const [ux, uy] = unit(e, box); grab = { kind: "move", pid: e.pointerId, el, box, x: e.clientX, y: e.clientY, dx: el.x - ux, dy: el.y - uy, was: el.id === A.sel }; return; }
-  grab = { kind: "tap", x: e.clientX, y: e.clientY, t: Date.now() };
+  grab = { kind: "tap", pid: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now() };
 });
 document.addEventListener("pointermove", (e) => {
   const g = grab; if (!g) return; const p = cur();
   if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
+  if ((g.kind === "swipe" || g.kind === "tap") && fingers.size < 2) return carry(e, g);
   if (g.kind === "ink" && e.pointerId === g.pid) {
     const pt = unit(e, g.box), last = g.pts[g.pts.length - 1];
     if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) >= 8 && g.pts.length < 400) { g.pts.push([clamp(pt[0], 0, 1000), clamp(pt[1], 0, 1300)]); if (!g.wait) { g.wait = true; requestAnimationFrame(() => { g.wait = false; const live = $("#ink-live"); if (live && grab === g) live.innerHTML = inkArt({ b: A.b, c: A.ink, sw: A.sw, d: pathOf(g.pts) }); }); } }
@@ -332,9 +348,25 @@ document.addEventListener("pointermove", (e) => {
     place(g.el);
   }
 });
+/** A sideways drag on the paper picks the page up, and it follows the finger from there. */
+function carry(e, g) {
+  const dx = e.clientX - g.x, dy = e.clientY - g.y; if (e.pointerId !== g.pid) return;
+  if (g.held === undefined) {
+    if (Math.hypot(dx, dy) < 10) return; if (Math.abs(dx) < Math.abs(dy) * 1.3) { g.held = null; return; }
+    const dir = dx < 0 ? 1 : -1, to = nextStop(dir), lf = $("#app .leaves > .lf"); g.held = null; if (!to || !lf) return;
+    g.dir = dir; g.wide = lf.clientWidth * (lay === "one" || jr.big ? 0.95 : 1.45); g.x1 = e.clientX; g.held = bookTo(to, dir, { held: true }); g.track = [];
+    if (g.held) try { getSelection().removeAllRanges(); } catch (x) { /* nothing was selected */ }
+  }
+  if (!g.held) return; g.track.push([e.clientX, e.timeStamp]); if (g.track.length > 6) g.track.shift();
+  g.p = ((g.x1 - e.clientX) * g.dir) / g.wide; if (!g.wait) { g.wait = true; requestAnimationFrame(() => { g.wait = false; g.held.seek(g.p); }); }
+}
 function letGo(e) {
   fingers.delete(e.pointerId); const g = grab, p = cur(); if (!g || (g.pid != null && e.pointerId !== g.pid)) return;
   grab = null; const dx = e.clientX - g.x, dy = e.clientY - g.y;
+  if (g.held) {   // over if it's a third of the way, or was flicked; otherwise it falls back
+    const [a, b] = [g.track[0], g.track[g.track.length - 1]], v = a && b && b[1] > a[1] && e.timeStamp - b[1] < 90 ? ((a[0] - b[0]) * g.dir) / (b[1] - a[1]) : 0;   // held still before letting go: no speed
+    return g.held.end(e.type === "pointerup" && v > -0.2 && (g.p > 0.3 || v > 0.25));
+  }
   if (g.kind === "swipe" || g.kind === "tap") {
     if (e.type === "pointerup" && Math.abs(dx) > 60 && Math.abs(dy) < Math.abs(dx) * 0.6 && Date.now() - g.t < 900) return ACT["jr-turn"]({ n: dx < 0 ? 1 : -1, swipe: true });
     if ((g.kind === "tap" || g.margin) && e.type === "pointerup" && Math.hypot(dx, dy) < 10 && A.sel) { boxDone(); A.sel = null; render(); } return;
@@ -352,8 +384,8 @@ function letGo(e) {
 document.addEventListener("pointerup", letGo); document.addEventListener("pointercancel", letGo);
 // iPhones only bring up the keyboard for a tap, so the tap that opened a box for writing asks for it once more.
 document.addEventListener("click", (e) => { if (A.edit && e.target.closest && e.target.closest("#spage") && document.activeElement !== $("#box-edit")) boxFocus(); });
-// The keyboard can push the whole screen up. The book never scrolls, so it goes back once the typing stops.
-document.addEventListener("focusout", () => { if (S.tab === "journal") setTimeout(() => { if (document.documentElement.hasAttribute("data-book") && !typing()) scrollTo(0, 0); }, 80); });
+// The keyboard can push the whole screen up. The book and pop-ups never scroll the page, so it goes back once the typing stops.
+document.addEventListener("focusout", () => { setTimeout(() => { if ((frozen != null || document.documentElement.hasAttribute("data-book")) && !typing()) scrollTo(0, 0); }, 80); });
 
 /* ---------- songs ---------- */
 /** A pasted link becomes the song's name and a clean link. If Spotify can't be asked, the link still works. */
@@ -624,12 +656,8 @@ const ACT = {
     const p = cur(); if (!p) return; boxDone(); const was = A.past.pop(); if (was) p.art = JSON.parse(was); else { const last = p.art.map((e) => e.k).lastIndexOf("ink"); if (last < 0) return; p.art = p.art.filter((_, i) => i !== last); }
     if (!p.art.some((e) => e.id === A.sel)) A.sel = null; artEdit(p);
   },
-  "book-open"() { bookOpen(); }, "jr-shut"() { bookShut(); }, "jr-index"() { bookTo({ at: "index" }, -1); }, "jr-big"() { boxDone(); jr.big = !jr.big; render(); },
-  "jr-turn"(d) {
-    if (jr.at === "cover") return; const all = entries(), i = jr.at === "index" ? -1 : placeOf(jr.open), one = lay === "one", at = (k, side) => bookTo({ at: "page", open: all[k].id, side }, +d.n);
-    if (+d.n > 0) { if (i >= 0 && one && jr.side !== "f") return at(i, "f"); if (i + 1 < all.length) return at(i + 1, "w"); return ACT["jr-new"](); }
-    if (i < 0) return; if (one && jr.side === "f") return at(i, "w"); return i ? at(i - 1, "f") : bookTo({ at: "index" }, -1);
-  },
+  "book-open"() { bookOpen(); }, "jr-shut"() { bookShut(); }, "jr-index"() { bookTo({ at: "index" }, -1); }, "jr-big"() { boxDone(); jr.big = ui.big = !jr.big; saveUi(); render(); },
+  "jr-turn"(d) { if (jr.at === "cover") return; const to = nextStop(+d.n); if (to) return bookTo(to, +d.n); if (+d.n > 0) return ACT["jr-new"](); },
   "jr-over"() { jrOpen(jr.open, "f"); }, "jr-month"(d) { jr.month = shiftMonth(jr.month || monthOf(today()), +d.n); render(); },
   "jr-new"(d) { boxDone(); sheet("newpage", { f: { day: (d && d.day) || today() } }); }, "jr-date"(d) { const p = entries().find((x) => x.day === d.day); if (p) jrOpen(p.id); else ACT["jr-new"](d); },
   "jr-make"(d) { const day = S.sheet.f.day || today(); if (day > today()) return toast("That day hasn’t happened yet."); close(); if (d.v === "free") jrOpen(jrMake(day, "free")); else jrStart(day); },
@@ -756,7 +784,7 @@ const FORM = {
         // The code was never marked as saved, so make a new one while we can.
         if (!l.saved) { const f = await freshCode(l, secret); if (f) { patch(l.id, { code: f.data.code }); jr.code = f.code; jr.codeFor = l.id; } }
       }
-      if (isOpen()) { ui.stay = stay; saveUi(); const pw = $("#pw"); if (pw) pw.value = ""; } else jr.err = "That doesn’t open it. Check the passphrase and try again.";
+      if (isOpen()) { jr.at = "cover"; jr.open = null; ui.stay = stay; saveUi(); const pw = $("#pw"); if (pw) pw.value = ""; } else jr.err = "That doesn’t open it. Check the passphrase and try again.";
     });
     if (isOpen()) { await readPages(); if (!jr.code) jrWant(); else render(); } else { const pw = $("#pw"); if (pw) pw.select(); }
   },

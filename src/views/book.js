@@ -55,7 +55,7 @@ function frontPage(all) {
 function writePage(p) {
   const day = p.day, got = doneOn(day), mood = moodOn(day), facts = dayFacts(day), good = p.good || ["", "", ""], free = p.kind === "free", ask = free ? "" : p.ask || (day === today() ? askFor(day) : "");
   return `<section class="lf left flow" data-key="lf-w-${esc(p.id)}" aria-label="Writing page"><article class="leafpage">
-    <header><p class="sub">${fmtDay(day, { weekday: "long", month: "long", day: "numeric", ...(day.slice(0, 4) === today().slice(0, 4) ? {} : { year: "numeric" }) })}</p><input class="ptitle" id="ti-${esc(p.id)}" data-jr="title" value="${esc(p.title || "")}" maxlength="80" placeholder="Give it a title" aria-label="Title" autocomplete="off"></header>
+    <header><p class="sub dayline"><b>${fmtDay(day, { weekday: "long" })}</b><i>, </i><span>${fmtDay(day, { month: "long", day: "numeric", ...(day.slice(0, 4) === today().slice(0, 4) ? {} : { year: "numeric" }) })}</span></p><input class="ptitle" id="ti-${esc(p.id)}" data-jr="title" value="${esc(p.title || "")}" maxlength="80" placeholder="Give it a title" aria-label="Title" autocomplete="off"></header>
     ${got.length || mood ? `<div class="deco" aria-hidden="true">${mood}${got.slice(0, 8).map((t) => sticker(t.id + day, 34, false)).join("")}</div>` : ""}
     ${free ? "" : `<fieldset class="good"><legend>${esc(p.top || "Three good things")}</legend>${[0, 1, 2].map((i) => `<label><span class="sr">${esc(p.top || "Good thing")}, ${i + 1}</span><b aria-hidden="true">${i + 1}</b><input id="g${i}-${esc(p.id)}" data-jr="good" data-i="${i}" value="${esc(good[i] || "")}" maxlength="300" autocomplete="off"></label>`).join("")}</fieldset>`}
     ${ask ? `<section class="asked"><div class="between"><p id="q-${esc(p.id)}">${esc(ask)}</p>${p.said ? "" : round("jr-ask", "turn", "Ask me something else")}</div><textarea class="words" id="sd-${esc(p.id)}" data-jr="said" aria-labelledby="q-${esc(p.id)}" maxlength="5000" placeholder="A line is plenty">${esc(p.said || "")}</textarea></section>` : ""}
@@ -64,22 +64,27 @@ function writePage(p) {
 }
 
 /* ---------- the book around them ---------- */
+/** The pages run to the edges of the screen. Everything to tap is in one bar: under the book, or down its right side when the screen is wide or short. */
 export function bookView() {
   const all = entries(), i = all.findIndex((p) => p.id === jr.open), p = i < 0 ? null : all[i]; if (jr.at === "page" && !p) jr.at = "index";
-  const two = lay !== "one", c = coverOf(), at = jr.at, big = two && jr.big && at === "page", shut = round("jr-shut", "x", "Close the journal"), lock = round("jr-lock", "lock", "Lock the journal");
+  const two = lay !== "one", tall = lay === "two" && !document.documentElement.hasAttribute("data-short"), beside = lay === "wide" || document.documentElement.hasAttribute("data-short"), c = coverOf(), at = jr.at, big = lay === "two" && jr.big && at === "page";
   const side = jr.side === "f" ? "f" : "w", A = jr.art, picked = p && (p.art || []).find((e) => e.id === A.sel && e.k !== "ink");
   const mode = at !== "page" || (!two && side === "w") ? "" : A.tool ? "draw" : A.edit ? "edit" : picked ? "pick" : "";
-  let head = "", body = "", foot = "";
+  let body = "", bar = "";
   if (at === "cover") body = `${two ? '<section class="lf left desk" data-key="lf-desk" aria-hidden="true"></section>' : ""}${coverPage()}`;
   else {
-    const name = at === "index" ? `<h2 class="clip1">${esc(c.t)}</h2>` : `<h2 class="clip1">${esc(cut(p.title) || dayName(p.day))}</h2>`;
-    head = `<header class="bhead">${at === "index" ? "" : round("jr-index", "list", "Back to the index")}${name}<div class="row tools">${at === "index" ? (two ? "" : round("jr-cover", "brush", "Change the cover")) + round("settings", "cog", "Settings") : (lay === "two" ? round("jr-big", big ? "shrink" : "expand", big ? "Show both pages" : "Make the free page bigger") : "") + ((two || side === "f") && !A.tool && A.past.length ? round("ink-undo", "undo", "Undo") : "") + round("jr-page", "paper", "Page settings")}${lock}${shut}</div></header>`;
     if (at === "index") body = (two ? frontPage(all) : "") + indexPage(all);
     else body = big ? freePage(p, true) : two ? writePage(p) + freePage(p) : side === "w" ? writePage(p) : freePage(p);
-    const no = at === "index" ? 1 : pageNo(i) + (two || side === "w" ? 0 : 1), last = at === "index" ? !all.length : i === all.length - 1 && (two || side === "f");
-    const prev = at === "index" ? '<span class="round ghost"></span>' : round("jr-turn", "prev", "Turn back a page", { n: -1 }), next = last ? round("jr-new", "plus", "New entry") : round("jr-turn", "next", "Turn the page", { n: 1 });
-    const state = `<span class="sub" id="jr-state" role="status">${esc(jr.state)}</span>`;
-    foot = two ? `<footer class="bfoot spread2"><div>${prev}<b>${at === "index" ? "" : no}</b>${state}</div><div><b>${at === "index" ? 1 : no + 1}</b>${next}</div></footer>` : `<footer class="bfoot">${prev}<div><b>${no}</b>${state}</div>${next}</footer>`;
+    const no = at === "index" ? 1 : pageNo(i) + (two && !big ? 0 : big || side === "f" ? 1 : 0), last = at === "index" ? !all.length : i === all.length - 1 && (two || side === "f"), pair = two && !big && at === "page";
+    const prev = at === "index" ? "" : round("jr-turn", "prev", "Turn back a page", { n: -1 }), next = last ? round("jr-new", "plus", "New entry") : round("jr-turn", "next", "Turn the page", { n: 1 });
+    const state = `<span class="sub" id="jr-state" role="status">${esc(jr.state)}</span>`, shut = round("jr-shut", "x", "Close the journal"), lock = round("jr-lock", "lock", "Lock the journal");
+    const list = at === "index" ? "" : round("jr-index", "list", "Back to the index"), undo = at === "page" && (two || side === "f") && !A.tool && A.past.length ? round("ink-undo", "undo", "Undo") : "", page = at === "index" ? round("settings", "cog", "Settings") : round("jr-page", "paper", "Page settings");
+    const grow = big ? round("jr-big", "shrink", "Show both pages") : "", art = at === "index" && !two ? round("jr-cover", "brush", "Change the cover") : "", num = (n) => `<b class="no">${n}</b>`, gap = '<i class="gap"></i>';
+    // Open and upright, each half of the bar keeps to its own page, so nothing sits on the fold.
+    bar = beside ? `${shut}${list}${grow}${undo}${page}${lock}${gap}<div class="nos">${num(pair ? `${no}–${no + 1}` : no)}${state}</div>${next}${prev}`
+      : tall ? `<div class="half">${prev}${pair ? num(no) : ""}${state}${gap}${list}${undo}</div><div class="half">${grow}${page}${lock}${shut}${gap}${num(pair ? no + 1 : no)}${next}</div>`
+      : `${prev}<div class="nos">${num(no)}${state}</div>${list}${art}${undo}${page}${lock}${shut}${next}`;
+    bar = `<div class="bbar" role="toolbar" aria-label="Journal">${bar}</div>`;
   }
-  return `<main class="book" data-key="book" data-at="${at}" data-mode="${mode}"${big ? " data-big" : ""} style="--cover:var(--${c.c})">${head}<div class="leaves">${body}</div>${foot}</main>`;
+  return `<main class="book" data-key="book" data-at="${at}" data-mode="${mode}"${big ? " data-big" : ""} style="--cover:var(--${c.c})">${at === "page" ? `<h1 class="sr">${esc(cut(p.title) || dayName(p.day))}</h1>` : ""}<div class="leaves">${body}</div>${bar}</main>`;
 }

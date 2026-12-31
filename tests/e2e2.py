@@ -1,6 +1,8 @@
 """The newer parts, driven in a browser against the stand-in server: pAIge, reminders, scrapbook pages.
    python3 tests/e2e2.py            everything
    python3 tests/e2e2.py shots      also saves pictures to tests/shots/"""
+import base64
+from collections import Counter
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2e
@@ -352,7 +354,15 @@ def scrap(b, store):
     blobs = [r for r in rows if r["kind"] == "blob"]
     raw = json.dumps([{**r, "edited_at": "", "synced_at": ""} for r in rows])
     ok(len(blobs) >= 1 and blobs[0]["data"]["of"] == len(blobs) and all(len(json.dumps(r["data"])) < 150000 for r in blobs), "the photo is kept in pieces small enough for the database", str([(r["id"][-3:], len(r["data"]["c"])) for r in blobs]))
-    ok(not any(w in raw for w in ("Beach day", "best day", "heart", "mint", "/9j/", "JFIF")), "nothing readable reaches the server: no words, no sticker names, no picture")
+    # Four letters in a row can turn up by chance in a hundred thousand scrambled ones. So short words are looked for outside
+    # the scrambled text, and the scrambled text itself is opened up to check it isn't a picture or plain writing.
+    locked = [r for r in rows if r["kind"] in ("page", "blob")]
+    bare = json.dumps([{**r, "edited_at": "", "synced_at": "", "data": {k: v for k, v in r["data"].items() if k != "c"}} for r in rows])
+    inside = [base64.b64decode(r["data"]["c"] + "===") for r in locked if r["data"].get("c")]
+    hits = [w for w in ("Beach day", "best day", "heart") if w in raw] + [w for w in ("mint", "/9j/", "JFIF") if w in bare]
+    even = [max(Counter(x[:4000]).values()) / min(len(x), 4000) for x in inside]   # scrambled bytes are spread evenly; words and pictures aren't
+    ok(inside and not hits and not any(x[:3] == b"\xff\xd8\xff" or b"JFIF" in x[:64] for x in inside) and all(e < 0.05 for e in even), "nothing readable reaches the server: no words, no sticker names, no picture", str((hits, [round(e, 3) for e in even], [w for w in ("mint", "/9j/", "JFIF") if w in raw])))
+    ok(all(set(r["data"]) <= {"l", "iv", "c", "n", "of", "p", "page", "i"} for r in locked), "and what's stored beside the scrambled text says nothing about it", str({k for r in locked for k in r["data"]}))
 
     # a second device: the page, its photo and everything on it
     q = start(b, "open", email=you)
@@ -366,7 +376,7 @@ def scrap(b, store):
     ok(not q.query_selector(".selbar") and q.query_selector("[data-act=scrap-tool][data-v=sticker]") is not None, "nothing is picked until it's tapped")
     audit(q, "open Duo, scrapbook page")
     snap(q, "82-scrapbook-open", "open")
-    q.click(".bhead [data-act=jr-lock]")
+    q.click(".bbar [data-act=jr-lock]")
     ok(see(q, ".box", "Your journal is locked") and q.evaluate("document.querySelectorAll('img').length") == 0, "locking puts the photos away")
     q.context.close()
 

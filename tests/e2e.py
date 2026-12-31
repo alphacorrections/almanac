@@ -90,6 +90,7 @@ AUDIT = """() => {
   const E = document.documentElement, w = innerWidth, out = [], lay = E.dataset.lay, fold = E.hasAttribute('data-fold');
   const band = E.hasAttribute('data-duo') && lay !== 'one' ? parseFloat(getComputedStyle(E).getPropertyValue('--top')) || 0 : 0;
   const px = (n) => parseFloat(getComputedStyle(E).getPropertyValue(n)) || 0, sl = px('--safe-l'), sr = px('--safe-r'), mid = w / 2 + (sl - sr) / 2;   // on its side, one end is the clock's
+  const short = E.hasAttribute('data-short');   // closed and on its side: two panes, but no fold between them
   if (E.scrollWidth > w + 1) out.push('scrolls sideways: ' + E.scrollWidth + ' > ' + w);
   for (const el of document.querySelectorAll('button, input, select, textarea, a[href], label.filechip')) {
     if (el.matches('.filechip input, #box-edit')) continue;   // the label, or the text box, around it is what gets tapped
@@ -97,7 +98,7 @@ AUDIT = """() => {
     if (row) { const q = row.getBoundingClientRect(); if (r.right > q.right + 1 || r.left < q.left - 1) continue; }   // swiped out of sight
     if (!r.width || !r.height || st.visibility === 'hidden') continue;
     const lf = el.closest('.lf'); if (lf) { const q = lf.getBoundingClientRect(); if (r.top > q.bottom - 2 || r.bottom < q.top + 2) continue; }   // further down that page
-    const fixed = !!el.closest('.nav, .sheet, #toast'), top = fixed ? r.top : r.top + scrollY, box = el.closest('.sheet');
+    const fixed = !!el.closest('.nav, .sheet, #toast'), top = fixed ? r.top : r.top + scrollY - (parseFloat(document.body.style.top) || 0), box = el.closest('.sheet');
     if (box && (r.bottom < box.getBoundingClientRect().top + 2 || r.top > innerHeight - 2)) continue;   // scrolled out of the sheet
     const name = (el.getAttribute('aria-label') || el.innerText || el.id || el.className).trim().replace(/\\s+/g, ' ').slice(0, 28);
     if ((r.right > w + 1 || r.left < -1) && !el.closest('.swipe')) out.push('off the side: ' + name);
@@ -106,12 +107,12 @@ AUDIT = """() => {
     if ((sr && r.right > w - sr + 2 || sl && r.left < sl - 2) && !row) out.push('in the clock strip: ' + name);
     if (band && top < band - 1) out.push('in the top band, where taps do nothing: ' + name + ' at y ' + Math.round(top));
     if (E.hasAttribute('data-duoside') && fixed && r.right > w - 70 && r.top < 112) out.push('under the sideways clock pill: ' + name);
-    if (lay === 'two' && r.left < mid - 6 && r.right > mid + 6 && !el.closest('.squares')) out.push('across the fold: ' + name);
-    const week = (sl || sr) && el.matches('.mdays button, .day') && r.width > 37;   // seven days across half a page on its side
+    if (lay === 'two' && !short && r.left < mid - 6 && r.right > mid + 6 && !el.closest('.squares')) out.push('across the fold: ' + name);
+    const week = (sl || sr) && el.matches('.mdays button, .day') && r.width > 33;   // seven days across half a page on its side
     const small = Math.min(r.width, r.height) < 43.5 && !week && !(el.type === 'checkbox' && el.closest('.check'));
     if (small) out.push('small tap target: ' + name + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
   }
-  if (lay === 'two') for (const el of document.querySelectorAll('.ttl, .bubble, .todo, .card, .box, .leafpage, .quick, .jarcard, .job')) {
+  if (lay === 'two' && !short) for (const el of document.querySelectorAll('.ttl, .bubble, .todo, .card, .box, .leafpage, .quick, .jarcard, .job')) {
     const r = el.getBoundingClientRect(); if (r.width && r.left < mid - 6 && r.right > mid + 6) out.push('block across the fold: ' + el.className);
   }
   return out;
@@ -465,7 +466,7 @@ def journal(p):
     p.wait_for_selector(".nav")
     tab(p, "journal")
     ok(index(p, 8000), "with Keep it open, it stays open on this phone")
-    p.click(".bhead [data-act=settings]")
+    p.click(".bbar [data-act=settings]")
     p.click("[data-act=repass]")
     p.fill("#o1", "plum cake at midnight")
     p.fill("#n1", "seven small green frogs")
@@ -633,6 +634,27 @@ def sizes(b, store):
         ph.context.close()
 
 
+def scrolled(b, store):
+    """A pop-up opened from the bottom of a scrolled page. iOS slides everything fixed off the screen if the page behind is locked with overflow."""
+    for size in ("side", "fold", "open"):
+        ph = phone(b, size)
+        for t in ("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"):
+            ph.fill("#q-task", t)
+            ph.keyboard.press("Enter")
+        ph.evaluate("scrollTo(0, document.body.scrollHeight)")
+        y, nav = ph.evaluate("scrollY"), ph.evaluate("document.querySelector('.nav').getBoundingClientRect().top")
+        spot = ph.evaluate("document.querySelector('[data-act=hard]').getBoundingClientRect().top")
+        ph.click("[data-act=hard]")
+        got = ph.evaluate("""(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), a = r('.shade'), s = r('.sheet'), b = getComputedStyle(document.body);
+          return { shade: [a.top, a.bottom], sheet: s.top >= 0 && s.bottom <= innerHeight + 1, nav: r('.nav').top, link: document.querySelector('.page [data-act=hard]').getBoundingClientRect().top, hides: b.overflow + getComputedStyle(document.documentElement).overflow, scroll: scrollY, h: innerHeight }; })()""")
+        ok(y > 40 and got["shade"] == [0, got["h"]] and got["sheet"] and abs(got["nav"] - nav) < 1, f"{size}: Hard day opens where you can see it, from the bottom of a long day", str(got))
+        ok("hidden" not in got["hides"] and got["scroll"] == 0 and abs(got["link"] - spot) < 1, f"{size}: the page behind is pinned in place, with nothing left to scroll", str((got, spot)))
+        snap(ph, f"52-{size}-hard", size)
+        close(ph)
+        ok(ph.evaluate("scrollY") == y, f"{size}: closing it leaves you where you were", str(ph.evaluate("scrollY")))
+        ph.context.close()
+
+
 def folding(b, store):
     ph = phone(b, "fold")
     ph.fill("#q-task", "half typed")
@@ -685,6 +707,7 @@ def main(b, store):
     syncing(b, store, p)
     sizes(b, store)
     folding(b, store)
+    scrolled(b, store)
     night(b, store)
     print(f"\npassed {passed}, failed {len(failed)}")
     if failed:

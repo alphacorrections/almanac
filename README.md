@@ -66,7 +66,8 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - `src/prompts.js` holds the journal's questions. They change daily, and everyone gets the same one on the same day.
 - `src/stamps.js` holds the 150 drawings for trackers and months. `mix:<set>` in a tracker's icon means one of each.
 - `src/views/book.js` is the journal's cover, index and pages, `src/views/scrap.js` its free page and tools, and `src/flip.js` turns
-  the page (with reduced motion on, it just changes). An entry keeps its placed things in `art`, as fractions of the page, so they
+  the page (with reduced motion on, it just changes). Pages are drawn first and only then start to move, as flat layers, and a sideways
+  drag carries the page under the finger. The book runs to the edges of the screen, and everything to tap in it is in one bar. An entry keeps its placed things in `art`, as fractions of the page, so they
   land in the same spot on every screen. Fields it doesn't know are kept when it's saved.
 - `src/views/inks.js` draws the brushes and `src/views/stickers.js` holds the sticker sheets. A page keeps only points and names.
 - Spotify: the `spotify` function names pasted songs, and makes private playlists. It needs the function secrets `SPOTIFY_CLIENT_ID`
@@ -86,6 +87,9 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
   the database's row rules are what keep each book private.
 - Sign-in is a code by email, with no password. The emails go out through the SMTP settings in Supabase Auth.
 - `version.json` is how an open app learns there's an update. Change it with every release.
+- The page behind a pop-up is pinned (`freeze` in `src/main.js`), not locked with `overflow: hidden`. In a Home Screen app iOS slides everything
+  fixed off the screen when that's done to a scrolled page (WebKit bug 259568).
+- The icon is `tools/icon.svg`. After changing it, run `python3 tools/icons.py`, raise the `?v=` on the icon links, and raise `CACHE` in `sw.js`.
 - Fonts are Shantell Sans and Caveat Brush, both under the SIL Open Font License (`fonts/LICENSE.txt`).
   Sunset and moon phase come from SunCalc, worked out on the phone.
 
@@ -126,7 +130,10 @@ the page follows a fold or turn.
 
 `tests/oldbook.mjs` makes a journal as 2026.12.30.3 saved it, so the tests can check that old pages still open unchanged.
 
-Not tested on a real iPhone yet: the page turn, dragging and typing on the free page, invitation pushes, and the sleep Shortcut.
+`python3 tests/film.py` films page turns in WebKitGTK, which is Safari's engine, and counts the frames. It isn't part of `npm test`; what it needs is
+listed at the top of the file.
+
+Not tested on a real iPhone yet: the page turn as it is now, dragging and typing on the free page, invitation pushes, and the sleep Shortcut.
 
 ## Not built yet
 
