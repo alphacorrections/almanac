@@ -69,6 +69,8 @@ export const extra = {};
 export const ownLogs = (leaf) => index().logs[leaf] || {};
 export const logsOf = (leaf) => (extra[leaf] ? { ...extra[leaf], ...ownLogs(leaf) } : ownLogs(leaf));
 export const get = (id) => { const x = items.get(id); return x && !x.deleted ? { ...x.data, id } : null; };
+/** The few words that go with a day that's colored in. */
+export const noteOf = (leaf, day) => (get(`log.${leaf}.${day}`) || {}).note || "";
 export const prefs = () => ({ theme: "lilac", night: "sunset", ...(items.get("prefs") ? items.get("prefs").data : {}) });
 
 /* ---------- changing ---------- */

@@ -1,8 +1,8 @@
 import { ago, dayName, fmtDay, monthDays, monthOf, today, addDays, shiftMonth } from "../dates.js";
 import { dayTasks, isDone, nextDue, perMonth } from "../plan.js";
-import { all, get, logsOf } from "../store.js";
+import { all, get, logsOf, noteOf } from "../store.js";
 import { BANDS, MOODS, bucket, cat, hash, jar, puff, square, wheel } from "../draw.js";
-import { COLORS, average, isSet, mark, say, sum } from "../trackers.js";
+import { COLORS, asks, average, didWords, isSet, mark, say, sum } from "../trackers.js";
 import { isStamp } from "../stamps.js";
 import { ic } from "../icons.js";
 import { lay } from "../layout.js";
@@ -63,6 +63,7 @@ const cog = (L) => round("leaf-set", "cog", "Page settings", { id: L.id });
 export function dayPanel(L, day) {
   const v = logsOf(L.id)[day], id = L.id, set = (label, val, on, inner) => `<button type="button" class="pickv" data-act="log" data-id="${esc(id)}" data-day="${day}" data-v="${val}" aria-pressed="${on}">${inner}<span>${label}</span></button>`;
   if (L.type === "mood") return `<div class="moods">${Object.entries(MOODS).map(([k, [n]]) => set(n, k, v === k, cat(k, L.who))).join("")}</div>`;
+  if (asks(L)) { const note = noteOf(id, day); return `${v && note ? `<p class="didnote">${esc(note)}</p>` : ""}${btn("fill", !v ? "Did it" : note ? "Change the note" : "Add a note", v ? "line wide" : "big", { id, day })}`; }
   if (L.type === "yes") return `<button type="button" class="btn big" data-act="log-yes" data-id="${esc(id)}" data-day="${day}" role="checkbox" aria-checked="${!!v}">${v ? "Done. Tap to undo" : "Did it"}</button>`;
   if (L.type === "scale") return `<div class="moods five">${[1, 2, 3, 4, 5].map((n) => (isStamp(L.icon) ? set(["1, low", "2", "3, okay", "4", "5, high"][n - 1], n, v === n, mark({ ...L, strung: false }, n, day)) : set(["Low", "", "Okay", "", "High"][n - 1] || "&nbsp;", n, v === n, square(n)))).join("")}</div>`;
   if (isSong(L)) {
@@ -86,8 +87,13 @@ function trackerPage(L) {
   return {
     head: head(L.name, "", cog(L), `<div class="between monthbar">${round("pmonth", "prev", "Previous month", { n: -1 })}<p class="mname">${fmtDay(m, { month: "long", year: "numeric" })}</p>${m < monthOf(t) ? round("pmonth", "next", "Next month", { n: 1 }) : '<span class="round ghost"></span>'}</div>`),
     left: `<section class="art art-${L.type}">${art}${key}</section><div class="btns mid">${btn("leaf-art", `${ic("brush", 18)} Change the drawings`, "line", { id: L.id })}</div>`,
-    right: `<section class="box"><div class="between">${round("pick-move", "prev", "Day before", { n: -1 })}<h2>${dayName(day)}</h2>${day < t ? round("pick-move", "next", "Day after", { n: 1 }) : '<span class="round ghost"></span>'}</div>${dayPanel(L, day)}</section>${L.type === "sleep" ? "" : `<p class="sub">${esc(sum(L, logs, days, t))}</p>`}`,
+    right: `<section class="box"><div class="between">${round("pick-move", "prev", "Day before", { n: -1 })}<h2>${dayName(day)}</h2>${day < t ? round("pick-move", "next", "Day after", { n: 1 }) : '<span class="round ghost"></span>'}</div>${dayPanel(L, day)}</section>${L.type === "sleep" ? "" : `<p class="sub">${esc(sum(L, logs, days, t))}</p>`}${asks(L) ? whatTheyDid(L, logs, days, t) : ""}`,
   };
+}
+/** The notes that go with a month's colored-in days, newest first. */
+function whatTheyDid(L, logs, days, t) {
+  const got = days.filter((d) => d <= t && isSet(logs[d]) && noteOf(L.id, d)).reverse();
+  return got.length ? `<section class="group"><h2>${didWords(L)}</h2><ul class="diary">${got.map((d) => `<li data-key="n${d}"><button type="button" data-act="pick-day" data-day="${d}"><b>${dayName(d)}</b><span>${esc(noteOf(L.id, d))}</span></button></li>`).join("")}</ul></section>` : "";
 }
 function notes(L, logs, days, t) {
   const got = days.filter((d) => d <= t && isSet(logs[d])).reverse();

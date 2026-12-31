@@ -1,9 +1,9 @@
 // Rows and lists used on more than one screen.
 import { dayName, fmtDay, fmtDur, fmtTime, nowMin, today, ymd } from "../dates.js";
 import { catOf, colorOf, dayTasks, durOf, isDone, REPEATS, stepsOf } from "../plan.js";
-import { all, logsOf, ui } from "../store.js";
+import { all, logsOf, noteOf, ui } from "../store.js";
 import { ic, sticker } from "../icons.js";
-import { mark, say } from "../trackers.js";
+import { asks, mark, say } from "../trackers.js";
 import { S, and, esc, money, round } from "../ui.js";
 import { tallyTasks } from "../tally.js";
 import { flowOf, iconOf, tall } from "../flow.js";
@@ -73,8 +73,8 @@ export const roughDay = () => {
 export function trackRow(day) {
   const list = leaves("tracker"); if (!list.length) return "";
   return `<section class="group"><h2>${day === today() ? "Color in today" : `Color in ${fmtDay(day, { weekday: "long" })}`}</h2><div class="marks">${list.map((L) => {
-    const v = logsOf(L.id)[day], words = say(L, v), yes = L.type === "yes", byHand = (yes && !v) || L.type === "count" || L.type === "scale";
-    return `<button type="button" class="mk" data-key="mk${esc(L.id)}" data-act="${yes ? "log-yes" : "track"}" data-id="${esc(L.id)}" data-day="${day}"${byHand ? " data-paint" : ""}${yes ? ` role="checkbox" aria-checked="${!!v}"` : ""} aria-label="${esc(L.name)}${words && !yes ? ": " + esc(words) : ""}"><span class="art">${mark({ ...L, strung: false }, v, day)}</span><span class="nm">${esc(L.name)}</span></button>`;
+    const v = logsOf(L.id)[day], words = say(L, v), yes = L.type === "yes", byHand = (yes && !v) || L.type === "count" || L.type === "scale", note = asks(L) ? noteOf(L.id, day) : "";
+    return `<button type="button" class="mk" data-key="mk${esc(L.id)}" data-act="${asks(L) ? "fill" : yes ? "log-yes" : "track"}" data-id="${esc(L.id)}" data-day="${day}"${byHand ? " data-paint" : ""}${yes && !asks(L) ? ` role="checkbox" aria-checked="${!!v}"` : ""} aria-label="${esc(L.name)}${words && (!yes || asks(L)) ? ": " + esc(words) : ""}${v && note ? ". " + esc(note) : ""}"><span class="art">${mark({ ...L, strung: false }, v, day)}</span><span class="nm">${esc(L.name)}</span></button>`;
   }).join("")}</div>${ui.colored || !list.some((L) => ["yes", "count", "scale"].includes(L.type)) ? "" : '<p class="sub tryit">Swipe across a drawing to color it in yourself. A tap works too.</p>'}${list.filter(isSong).map((L) => songCard(logsOf(L.id)[day], day, "Song of the day")).join("")}</section>`;
 }
 

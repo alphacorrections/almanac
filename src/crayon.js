@@ -40,9 +40,10 @@ export function colorIn(svg, old, { ms = 620 } = {}) {
 const SIZE = 212, SHAPES = "path, circle, ellipse, rect, polygon";
 /**
  * Watches for a swipe across anything marked data-paint. ask(el) answers { name, was, now(n), steps, enough }: how the drawing looks
- * already, how it looks colored (n of steps of it, for a scale), and how much has to be covered. done(el, n) keeps it.
+ * already, how it looks colored (n of steps of it, for a scale), and how much has to be covered. done(el, n) keeps it, and after(el)
+ * is told once the drawing is back in its place. Marked data-paint="any", it can be started in any direction, up and down too.
  */
-export function watchCrayon({ ask, done }) {
+export function watchCrayon({ ask, done, after }) {
   let from = null, box = null, quiet = false;
   const paint = (x, y) => {
     const b = box; if (!b || b.over) return; const p = [((x - b.at.left) / b.at.width) * b.vb[2] + b.vb[0], ((y - b.at.top) / b.at.height) * b.vb[3] + b.vb[1]], last = b.last || p, reach = b.vb[2] * 0.095, gap = Math.hypot(p[0] - last[0], p[1] - last[1]), n = Math.max(1, Math.ceil(gap / (reach * 0.6)));
@@ -57,17 +58,17 @@ export function watchCrayon({ ask, done }) {
     const job = ask(el); if (!job) return false; const pic = el.querySelector("svg"), r = pic.getBoundingClientRect(), root = document.createElement("div"); root.id = "coloring";
     const edge = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--top")) || 0, left = Math.max(8, Math.min(innerWidth - SIZE - 8, r.x + r.width / 2 - SIZE / 2)), top = Math.max(edge + 10, Math.min(innerHeight - SIZE - 62, r.y + r.height / 2 - SIZE / 2));
     root.innerHTML = `<div class="veil"></div><div class="colorbox" role="dialog" aria-label="Color in ${job.name.replace(/[<>&"]/g, "")}" style="left:${left}px;top:${top}px"><div class="pic"></div><p></p></div>`;
-    const card = root.querySelector(".colorbox"), at = card.querySelector(".pic"), say = card.querySelector("p"), under = node(job.now(job.steps || 1)), c = cover(job.was, 0.2); say.textContent = job.name; at.append(under, c.svg); document.body.append(root);
-    const home = card.getBoundingClientRect(), pen = node(CRAYON(colorOf(under))); card.append(pen); box = { el, root, card, under, line: c.line, vb: c.box, at: under.getBoundingClientRect(), home, pen, say, d: "", dots: [], got: 0, v: 0, ...job };
+    const card = root.querySelector(".colorbox"), at = card.querySelector(".pic"), say = card.querySelector("p"), size = Math.max(0.28, Math.min(1, r.width / 178)), under = node(job.now(job.steps || 1)), c = cover(job.was, 0.2); say.textContent = job.name; at.append(under, c.svg); document.body.append(root);
+    const home = card.getBoundingClientRect(), pen = node(CRAYON(colorOf(under))); card.append(pen); box = { el, root, card, under, line: c.line, vb: c.box, at: under.getBoundingClientRect(), home, pen, say, size, d: "", dots: [], got: 0, v: 0, ...job };
     c.svg.style.pointerEvents = "none"; const N = 15; for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const px = box.at.left + ((i + 0.5) / N) * box.at.width, py = box.at.top + ((j + 0.5) / N) * box.at.height; if (document.elementsFromPoint(px, py).some((n) => under.contains(n) && n.matches(SHAPES))) box.dots.push([box.vb[0] + ((i + 0.5) / N) * box.vb[2], box.vb[1] + ((j + 0.5) / N) * box.vb[3], false]); }
     if (job.steps) { under.style.opacity = 1; }
-    if (!still()) card.animate([{ transform: `translate(${r.x + r.width / 2 - left - SIZE / 2}px,${r.y + r.height / 2 - top - home.height / 2}px) scale(.28)`, opacity: 0.5 }, { transform: "none", opacity: 1 }], { duration: 210, easing: "cubic-bezier(.2,1.2,.4,1)" });
+    if (!still()) card.animate([{ transform: `translate(${r.x + r.width / 2 - left - SIZE / 2}px,${r.y + r.height / 2 - top - home.height / 2}px) scale(${size})`, opacity: 0.5 }, { transform: "none", opacity: 1 }], { duration: 210, easing: "cubic-bezier(.2,1.2,.4,1)" });
     paint(x, y); return true;
   }
   function shut(kept) {
-    const b = box; if (!b) return; box = null; clearTimeout(b.wait); const end = () => b.root.remove(), r = b.el.isConnected ? (b.el.querySelector("svg") || b.el).getBoundingClientRect() : null; b.root.style.pointerEvents = "none"; b.root.classList.add("going");
+    const b = box; if (!b) return; box = null; clearTimeout(b.wait); let gone = false; const end = () => { if (gone) return; gone = true; b.root.remove(); if (kept && after) after(b.el); }, r = b.el.isConnected ? (b.el.querySelector("svg") || b.el).getBoundingClientRect() : null; b.root.style.pointerEvents = "none"; b.root.classList.add("going");
     if (still() || !r) return end();
-    b.card.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${r.x + r.width / 2 - b.home.left - SIZE / 2}px,${r.y + r.height / 2 - b.home.top - b.home.height / 2}px) scale(.24)`, opacity: kept ? 0.7 : 0 }], { duration: 230, easing: "cubic-bezier(.5,0,.6,1)", fill: "both" }).finished.then(end, end); setTimeout(end, 700);
+    b.card.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${r.x + r.width / 2 - b.home.left - SIZE / 2}px,${r.y + r.height / 2 - b.home.top - b.home.height / 2}px) scale(${b.size * 0.86})`, opacity: kept ? 0.7 : 0 }], { duration: 230, easing: "cubic-bezier(.5,0,.6,1)", fill: "both" }).finished.then(end, end); setTimeout(end, 700);
   }
   function finish() {
     const b = box; if (!b || b.over) return; b.over = true; clearTimeout(b.wait); const v = b.steps ? b.v : 1; if (!v) return shut(false);
@@ -77,11 +78,11 @@ export function watchCrayon({ ask, done }) {
   }
   document.addEventListener("pointerdown", (e) => {
     if (box) { e.preventDefault(); if (box.over) return; clearTimeout(box.wait); if (!e.target.closest || !e.target.closest(".colorbox")) { quiet = true; setTimeout(() => { quiet = false; }, 400); return settle(); } from = { pid: e.pointerId, on: true }; box.last = null; return paint(e.clientX, e.clientY); }
-    from = null; quiet = false; if (e.button || !e.isPrimary || !e.target.closest) return; const el = e.target.closest("[data-paint]"); if (el && !document.body.classList.contains("held")) from = { pid: e.pointerId, el, x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse" };
+    from = null; quiet = false; if (e.button || !e.isPrimary || !e.target.closest) return; const el = e.target.closest("[data-paint]"); if (el && (!document.body.classList.contains("held") || el.closest(".sheet"))) from = { pid: e.pointerId, el, x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse" };
   });
   const moved = (e) => {
     if (!from || e.pointerId !== from.pid) return; if (from.on) { const all = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const q of all.length ? all : [e]) paint(q.clientX, q.clientY); return; }
-    const dx = Math.abs(e.clientX - from.x), dy = Math.abs(e.clientY - from.y); if (Math.max(dx, dy) < 9) return; if (from.touch && dy > dx) { from = null; return; }   // up or down is the page being scrolled
+    const dx = Math.abs(e.clientX - from.x), dy = Math.abs(e.clientY - from.y); if (Math.max(dx, dy) < 9) return; if (from.touch && dy > dx && from.el.dataset.paint !== "any") { from = null; return; }   // up or down is the page being scrolled
     const { el, x, y } = from; if (!open(el, x, y)) { from = null; return; } from.on = quiet = true; paint(e.clientX, e.clientY);
   };
   document.addEventListener("pointermove", moved);

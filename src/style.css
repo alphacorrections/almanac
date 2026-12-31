@@ -646,6 +646,9 @@ button.garland { width: 100%; min-height: 46px; align-items: center; } .garland 
 #flair { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; } #flair > i { position: absolute; will-change: transform, opacity; } #flair svg { display: block; overflow: visible; } #flair .ring { width: 52px; height: 52px; border: 5px solid; border-radius: 50%; }
 .leaving { position: fixed; inset: 0; z-index: 12; pointer-events: none; } #app { overflow-x: clip; }
 /* coloring in by hand */
+.bigmk { align-self: center; width: 172px; height: 172px; display: grid; place-items: center; --sw: 3.4; border-radius: 26px; } .bigmk svg { width: auto; height: 160px; max-width: 168px; overflow: visible; } .bigmk[data-paint] { touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+#f-note { min-height: 72px; } [data-form=fill] .btns { align-items: center; } :is([data-fold], [data-short]) .bigmk { width: 132px; height: 128px; } :is([data-fold], [data-short]) .bigmk svg { height: 122px; } :is([data-fold], [data-short]) [data-form=fill] { gap: 10px; }
+.didnote { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 12px; }
 .mk[data-paint] { touch-action: pan-y; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; } .tryit { margin-top: 2px; }
 #coloring { position: fixed; inset: 0; z-index: 25; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } .veil { position: absolute; inset: 0; background: rgb(20 14 40 / .34); transition: opacity .2s; } .going .veil { opacity: 0; }
 .colorbox { position: absolute; width: 212px; padding: 14px 14px 10px; border: 2.5px solid var(--ink); border-radius: 26px 30px 27px 31px / 30px 26px 31px 27px; background: var(--paper) radial-gradient(var(--dot) 1.1px, transparent 1.5px) 6px 6px / 17px 17px; } .colorbox p { margin-top: 8px; text-align: center; font: 400 21px/1.15 var(--brush); }

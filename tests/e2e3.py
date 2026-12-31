@@ -784,7 +784,7 @@ def lively(b, store):
     touch = m.context.new_cdp_session(m)
     box = lambda sel: m.eval_on_selector(sel, "(e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }")
     label = lambda leaf: m.get_attribute(f'.mk[data-id="{leaf}"]', "aria-label")
-    done = lambda leaf: m.get_attribute(f'.mk[data-id="{leaf}"]', "aria-checked") == "true"
+    done = lambda leaf: m.get_attribute(f'.mk[data-id="{leaf}"]', "aria-checked") == "true" or ": Done" in label(leaf)
     clear = lambda: (m.wait_for_selector("#coloring", state="detached", timeout=6000), m.wait_for_function("!document.querySelector('#flair > i, .overdraw, .crayon')", timeout=6000))
 
     def finger(kind, x=0, y=0):
@@ -824,6 +824,10 @@ def lively(b, store):
     finger("touchEnd")
     clear()
     ok(done("leaf.art") and m.locator(".tryit").count() == 0, "it's filled in for the day, and the tip goes away")
+    m.wait_for_selector(".sheet .bigmk")
+    ok("What did you make?" in text(m, ".sheet") and "Save" in text(m, ".sheet .btns"), "and it asks what you made")
+    m.click(".sheet [data-act=close]")
+    m.wait_for_selector(".sheet", state="detached")
     m.eval_on_selector('.mk[data-id="leaf.gym"]', "(e) => e.click()")
     ok(done("leaf.gym"), "the next tap still counts")
     m.wait_for_selector('.mk[data-id="leaf.gym"] .overdraw', timeout=2000)
@@ -1146,6 +1150,11 @@ def anywhere(b, store):
 HERE = "([x, y]) => { const r = document.querySelector('.leaves').getBoundingClientRect(), z = parseFloat(document.querySelector('.desk').style.getPropertyValue('--z')) || 1; return [(x - r.x) / z, (y - r.y) / z, z]; }"
 
 
+BARE = """(() => { const d = document.querySelector('.desk').getBoundingClientRect(), g = document.querySelector('#spage').getBoundingClientRect(), all = [...document.querySelectorAll('#spage .el')].map((e) => e.getBoundingClientRect());
+  const clear = (x, y) => all.every((r) => x < r.left - 30 || x > r.right + 30 || y < r.top - 30 || y > r.bottom + 30) && !!document.elementFromPoint(x, y).closest('.lf');
+  for (let y = Math.max(d.top, g.top, 84) + 50; y < d.bottom - 40; y += 12) for (let x = Math.min(d.right, g.right) - 90; x > Math.max(d.left, g.left) + 80; x -= 12) if (clear(x, y) && clear(x + 60, y + 30) && clear(x + 60, y)) return [x, y]; return null; })()"""
+
+
 def zoomed(b, store):
     """Two fingers on the paper: closer in for small writing, and back out to the whole page."""
     you = "zoom@example.com"
@@ -1168,8 +1177,9 @@ def zoomed(b, store):
         ok(p.query_selector("[data-act=jr-fit]") is not None, f"{size}: with a way back")
         audit(p, f"{size}, zoomed in") if size in ("fold", "iphone") else None
         x0 = p.evaluate("[document.querySelector('.desk').scrollLeft, document.querySelector('.desk').scrollTop]")
-        f.drag(at, (at[0] - 70, at[1]))
-        f.drag((at[0], at[1] + 30), (at[0], at[1] - 40))
+        bare = p.evaluate(BARE)   # earlier sizes left words and lines on this page, and a finger near one of those takes hold of it
+        f.drag(bare, (bare[0] - 70, bare[1]))
+        f.drag((bare[0], bare[1] + 30), (bare[0], bare[1] - 40))
         x1 = p.evaluate("[document.querySelector('.desk').scrollLeft, document.querySelector('.desk').scrollTop]")
         ok(x1[0] > x0[0] + 20 and x1[1] > x0[1] + 15 and p.locator(".turning").count() == 0, f"{size}: one finger moves around the page instead of turning it", f"{x0} {x1}")
         p.click("[data-act=scrap-tool][data-v=text]")
@@ -1224,6 +1234,132 @@ def main(b, store):
         sys.exit(1)
 
 
-SECTIONS = [("icons", icons), ("invites", invites), ("book", book), ("lively", lively), ("anywhere", anywhere), ("zoomed", zoomed)]
+def settles(p, check, ms=8000):
+    """Waits for something to have reached the server."""
+    for _ in range(ms // 100):
+        if check():
+            return True
+        p.wait_for_timeout(100)
+    return False
+
+
+def made(b, store):
+    """Art and creativity: a pop-up with room for a note, and the drawing to color in right there."""
+    me = trackers(store, "made@example.com")
+    mine = store.rows[uid_of(me)]
+    kept = lambda leaf="leaf.art", day="2026-12-29": (mine.get(f"log.{leaf}.{day}") or {"data": {}})
+    icon = '.mk[data-id="leaf.art"]'
+    for size in ("fold", "open", "side", "iphone", "turned"):
+        p = start(b, size, email=me)
+        p.click(icon)
+        p.wait_for_selector(".sheet .bigmk[data-paint]")
+        ok("What did you make?" in text(p, ".sheet") and p.get_attribute(icon, "aria-label") == "Art and creativity", f"{size}: a tap opens the pop-up, and nothing is colored in yet")
+        r = p.evaluate("(() => { const s = document.querySelector('.sheet').getBoundingClientRect(), q = document.querySelector('.bigmk').getBoundingClientRect(), n = document.querySelector('#f-note').getBoundingClientRect(); return [q.left - s.left, s.right - q.right, q.width, q.top - s.top, n.left - s.left, s.right - n.right]; })()")
+        ok(min(r) >= 0 and abs(r[0] - r[1]) < 24, f"{size}: the drawing is in the middle and everything fits across", str(r))
+        cut = p.evaluate("(() => { const s = document.querySelector('.sheet').getBoundingClientRect(), g = document.querySelector('.sheet form .btns').getBoundingClientRect(); return [g.bottom, Math.min(s.bottom, innerHeight)]; })()")
+        ok(cut[0] <= cut[1], f"{size}: the button is there without scrolling", str(cut))
+        audit(p, f"{size}, the pop-up")
+        snap(p, f"180-{size}-ask", size)
+        p.click(".sheet [data-act=close]")
+        ok(not p.errors, f"{size}: no errors", str(p.errors[:3]))
+        if size != "fold":
+            p.context.close()
+            continue
+        # write, then the button
+        p.click(icon)
+        p.fill("#f-note", "  Painted a mug <3  ")
+        p.click(".sheet .shade, .shade", position={"x": 5, "y": 5})
+        ok(p.query_selector(".sheet") is not None and p.input_value("#f-note").strip() == "Painted a mug <3", "a tap outside doesn't throw the note away")
+        p.click(".sheet form .btn >> text=Color it in")
+        p.wait_for_selector(".sheet", state="detached")
+        ok(p.get_attribute(icon, "aria-label") == "Art and creativity: Done. Painted a mug <3" and p.query_selector(icon + " svg.on") is not None, "the button colors it in and keeps the note", p.get_attribute(icon, "aria-label"))
+        ok(settles(p, lambda: kept()["data"].get("note") == "Painted a mug <3" and kept()["data"]["v"] is True), "and it's saved", str(kept()))
+        # open it again: change, blank out, undo
+        p.click(icon)
+        ok(p.input_value("#f-note") == "Painted a mug <3" and p.query_selector(".bigmk[data-paint]") is None and "Blank it out" in text(p, ".sheet"), "tapping it again shows the note, and doesn't undo it")
+        snap(p, "181-again")
+        p.fill("#f-note", "Painted two mugs")
+        p.click(".sheet form .btn >> text=Save")
+        ok(p.get_attribute(icon, "aria-label").endswith("Painted two mugs"), "the note can be changed")
+        p.click(icon)
+        p.click("[data-act=unfill]")
+        ok(p.get_attribute(icon, "aria-label") == "Art and creativity", "Blank it out takes the color back")
+        p.click("#toast [data-act=undo]")
+        ok(p.get_attribute(icon, "aria-label").endswith("Painted two mugs"), "and Undo brings back both")
+        # its own page
+        p.click(icon)
+        p.fill("#f-note", "Painted three mugs")
+        p.click("[data-act=fill-month]")
+        p.wait_for_selector(".diary")
+        ok("What you made" in text(p, ".page") and "Painted three mugs" in text(p, ".diary") and "Painted three mugs" in text(p, ".didnote"), "the page lists the month's notes, with what was just typed", text(p, ".page")[-200:])
+        audit(p, "the Art and creativity page")
+        snap(p, "182-page")
+        p.click("[data-act=pick-move][aria-label='Day before']")
+        p.click(".page [data-act=fill]")
+        p.fill("#f-note", "Sketched the cat")
+        p.click(".sheet form .btn")
+        p.wait_for_selector(".sheet", state="detached")
+        ok(p.locator(".diary li").count() == 2 and "Sketched the cat" in text(p, ".diary"), "an earlier day can have one too", text(p, ".diary"))
+        # the drawing in the pop-up is tapped with no note: it stays to ask
+        p.click("[data-act=pick-move][aria-label='Day before']")
+        while "Did it" not in text(p, ".page [data-act=fill]"):
+            p.click("[data-act=pick-move][aria-label='Day before']")
+        p.click(".page [data-act=fill]")
+        p.click(".bigmk")
+        p.wait_for_selector(".sheet .bigmk:not([data-paint])")
+        ok("Save" in text(p, ".sheet .btns"), "tapping the drawing colors it in and leaves room for the note")
+        p.click(".sheet [data-act=close]")
+        # it can be turned off, and turned on for another
+        p.click("[data-act=leaf-set]")
+        ok(p.is_checked("input[name=ask]"), "Page settings has it on for Art and creativity")
+        p.uncheck("input[name=ask]")
+        p.click(".sheet form .btn >> text=Save")
+        tab(p, "today")
+        before_ = p.get_attribute(icon, "aria-checked")
+        p.click(icon)
+        ok(before_ == "true" and p.get_attribute(icon, "aria-checked") == "false" and p.query_selector(".sheet") is None, "turned off, a tap fills it in or takes it back, as before")
+        p.click('.mk[data-id="leaf.gym"]')
+        ok(p.query_selector(".sheet") is None, "the other trackers still fill in with one tap")
+        ok(settles(p, lambda: mine["leaf.art"]["data"].get("ask") is False), "the setting is saved")
+        mine["leaf.art"]["data"].pop("ask")
+        mine["log.leaf.art.2026-12-29"]["deleted"] = True
+        ok(not p.errors, "no errors", str(p.errors[:3]))
+        p.context.close()
+
+    # by hand, with the note written first
+    m = moving(b, me)
+    touch = m.context.new_cdp_session(m)
+    m.eval_on_selector(icon, "(e) => e.scrollIntoView({ block: 'center' })")
+    m.click(icon)
+    m.wait_for_timeout(500)
+    m.fill("#f-note", "Finger painting")
+    x, y, w, h = m.eval_on_selector(".bigmk", "(e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }")
+    def finger(kind, fx=0, fy=0):
+        touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if kind == "touchEnd" else [{"x": x + w * fx, "y": y + h * fy, "id": 1}]})
+        m.wait_for_timeout(14)
+    finger("touchStart", 0.5, 0.2)
+    for i in range(1, 5):
+        finger("touchMove", 0.5, 0.2 + i * 0.05)
+    m.wait_for_selector(".colorbox")
+    ok(True, "a swipe down over the big drawing starts coloring too")
+    m.wait_for_timeout(260)
+    c = m.eval_on_selector(".pic svg", "(e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }")
+    x, y, w, h = c
+    for k in range(14):
+        if not m.query_selector(".pic .overdraw") or m.query_selector("#flair i"):
+            break
+        for i in range(1, 7):
+            finger("touchMove", 0.04 + 0.92 * (i / 6 if k % 2 == 0 else 1 - i / 6), 0.06 + k * 0.08)
+        if k == 5:
+            snap(m, "183-by-hand")
+    finger("touchEnd")
+    m.wait_for_selector("#coloring", state="detached", timeout=6000)
+    m.wait_for_selector(".sheet", state="detached", timeout=4000)
+    ok(m.get_attribute(icon, "aria-label") == "Art and creativity: Done. Finger painting", "colored by hand with the note written, it's all kept and the pop-up closes", m.get_attribute(icon, "aria-label"))
+    ok(not m.errors, "no errors by hand", str(m.errors[:3]))
+    m.context.close()
+
+
+SECTIONS = [("icons", icons), ("made", made), ("invites", invites), ("book", book), ("lively", lively), ("anywhere", anywhere), ("zoomed", zoomed)]
 if __name__ == "__main__":
     run(main)

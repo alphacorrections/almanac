@@ -38,6 +38,9 @@ export const PRESETS = [
 export const presetOf = (id) => { for (const [, , list] of PRESETS) for (const p of list) if (p.id === id) return p; return null; };
 
 export const isSet = (v) => v != null && v !== "" && v !== false;
+/** Does coloring this one in ask what they did? Only a yes or no can. Art and creativity does unless it's been turned off. */
+export const asks = (L) => L.type === "yes" && !!(L.ask ?? L.id === "leaf.art");
+export const askWords = (L) => (L.id === "leaf.art" ? "What did you make?" : "What did you do?"), didWords = (L) => (L.id === "leaf.art" ? "What you made" : "What you did");
 const num = (n) => String(Math.round(n * 10) / 10);
 const units = (L, n) => { const u = L.unit || ""; return n === 1 ? u.replace(/(sses|s)$/, (x) => (x === "sses" ? "ss" : "")) : u; };
 

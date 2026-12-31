@@ -1,13 +1,13 @@
 import { addDays, fmtDay, fmtTime, fromHhmm, hhmm, midSentence, monthDays, monthOf, nowMin, shiftMonth, today } from "./dates.js";
 import { catchUp, colorOf, dayTasks, isAnchor, isDone, leftOver, linkAfter, parseQuick, stepTick, stepsOf } from "./plan.js";
-import { all, disk, extra, get, items, keyRing, load, logsOf, newId, onChange, ownLogs, patch, prefs, put, remove, restore, saveUi, setPrefs, ui } from "./store.js";
+import { all, disk, extra, get, items, keyRing, load, logsOf, newId, noteOf, onChange, ownLogs, patch, prefs, put, remove, restore, saveUi, setPrefs, ui } from "./store.js";
 import { ic } from "./icons.js";
 import { applyTheme } from "./theme.js";
 import { lay, readLayout, watchLayout } from "./layout.js";
 import { CLOUD } from "./cloud.js";
 import { onSync, run as syncNow, signOut, soon, stuck, sync } from "./sync.js";
 import { morph } from "./morph.js";
-import { COLORS, isSet, mark, presetOf } from "./trackers.js";
+import { COLORS, asks, isSet, mark, presetOf } from "./trackers.js";
 import { changePass, freshCode, makeLock, openLock, seal, unseal } from "./lock.js";
 import { check, contextOf, readReply } from "./paige.js";
 import { remindOf } from "./nudges.js";
@@ -77,7 +77,7 @@ function grow() { for (const t of document.querySelectorAll("textarea.write, tex
 
 /* ---------- sheets ---------- */
 let opener = null;
-const NAMES = { newpage: "New entry", jpage: "Page settings", cover: "Your cover", guest: "Event", art: "Drawings", deco: "Decorate", workout: "Workout", ring: "Last night", owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", make: "Describe a sticker", words: "Words", hard: "For a hard day", mix: "Make a playlist", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
+const NAMES = { newpage: "New entry", jpage: "Page settings", cover: "Your cover", guest: "Event", art: "Drawings", deco: "Decorate", workout: "Workout", ring: "Last night", owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", make: "Describe a sticker", words: "Words", hard: "For a hard day", mix: "Make a playlist", task: "To-do", idea: "Idea", track: "Tracker", fill: "Color it in", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
 function sheet(kind, x = {}) {
   const fresh = !S.sheet; if (fresh) opener = document.activeElement;
   S.sheet = { kind, ...x, was: x.f && JSON.stringify(x.f) }; drawSheet(true); if (fresh) rise($("#sheet .sheet"), $("#sheet .shade"), typing());
@@ -113,6 +113,12 @@ function arrive(id, follow = true) {
 function finished(id, day) {
   const box = $(`[data-id="${CSS.escape(id)}"][data-day="${day}"].tick`); if (onScreen(box)) burstAt(box, { color: "butter", n: 9, reach: 48 }); const mine = dayTasks(tasks(), day);
   if (day === today() && mine.length > 1 && mine.every((x) => isDone(x, day))) shower(mine.length > 3 ? 30 : 16);
+}
+/** The pop-up that asks for a note: colors the big drawing in there, and closes once there's nothing left to ask. */
+function fillHere(x, shut) {
+  if (typing()) document.activeElement.blur(); const box = $("#sheet .sheet"); if (box) box.scrollTop = 0;   // the drawing has to be in sight to watch it color in
+  const big = `.bigmk[data-id="${CSS.escape(x.id)}"] svg`, old = ($(big) || {}).outerHTML; x.f.note = x.f.note.trim(); x.was = JSON.stringify(x.f); setLog(x.id, x.day, true, x.f.note); const pic = $(big); if (pic && old) colorIn(pic, old);
+  setTimeout(() => { if (S.sheet === x) { if (pic) burstAt(pic, { color: "butter", n: 12, reach: 84, ring: true }); if (shut || x.f.note) setTimeout(() => { if (S.sheet === x) close(); }, still() ? 0 : 480); } }, still() ? 0 : 640);
 }
 /** Fills in a tracker, and colors its drawing in wherever it's showing. */
 function fillIn(leaf, day, v) {
@@ -154,7 +160,7 @@ const hide = (k) => { const t = today(); ui.hide = { ...(ui.hide && ui.hide.day 
 
 /* ---------- pages ---------- */
 const logId = (leaf, day) => `log.${leaf}.${day}`;
-function setLog(leaf, day, v) { const id = logId(leaf, day); if (isSet(v)) put("log", id, { leaf, day, v }); else if (extra[leaf] && isSet(extra[leaf][day])) put("log", id, { leaf, day, v: null }); else if (get(id)) remove(id); }
+function setLog(leaf, day, v, note = noteOf(leaf, day)) { const id = logId(leaf, day); if (isSet(v)) put("log", id, { leaf, day, v, ...(note ? { note } : {}) }); else if (extra[leaf] && isSet(extra[leaf][day])) put("log", id, { leaf, day, v: null }); else if (get(id)) remove(id); }
 function addLeaf(id) {
   const old = get(id), p = presetOf(id);
   if (old) return patch(id, { away: false, order: Date.now() });
@@ -376,7 +382,11 @@ watchCrayon({
     if (L.type === "count") return { ...base, now: () => mark(look, (+v || 0) + (L.step || 1), day), enough: 0.55 };
     return L.type === "scale" ? { ...base, now: (n) => mark(look, n, day), steps: 5, enough: 0.9 } : null;
   },
-  done(el, n) { const L = get(el.dataset.id), day = el.dataset.day; if (!L) return; if (!ui.colored) { ui.colored = 1; saveUi(); } setLog(L.id, day, L.type === "yes" ? true : L.type === "scale" ? n : (+logsOf(L.id)[day] || 0) + (L.step || 1)); },
+  done(el, n) { const L = get(el.dataset.id), day = el.dataset.day; if (!L) return; if (!ui.colored) { ui.colored = 1; saveUi(); }
+    const x = S.sheet; if (x && x.kind === "fill") { x.f.note = x.f.note.trim(); x.was = JSON.stringify(x.f); return setLog(L.id, day, true, x.f.note); }
+    setLog(L.id, day, L.type === "yes" ? true : L.type === "scale" ? n : (+logsOf(L.id)[day] || 0) + (L.step || 1)); },
+  /** One that asks what they did: colored from the page, it asks now. Colored in its pop-up with the note written, that's everything. */
+  after(el) { const L = get(el.dataset.id), x = S.sheet; if (!L || !asks(L)) return; if (!x) { if (el.isConnected) ACT.fill(el.dataset); } else if (x.kind === "fill" && x.f.note) close(); },
 });
 watchHands({ cur, picked, before: () => before(cur()), edit: artEdit, render: () => render(), writeAt, read: () => readPages(), boxDone, boxFocus, full, toast, bookTo, nextStop, id: () => newId().slice(0, 8), turnPage: (n) => ACT["jr-turn"]({ n, swipe: true }) });
 // iPhones only bring up the keyboard for a tap, so the tap that opened a box for writing asks for it once more.
@@ -590,6 +600,10 @@ const ACT = {
 
   leaf(d) { openLeaf(d.id); },
   track(d) { sheet("track", { id: d.id, day: d.day }); },
+  fill(d) { sheet("fill", { id: d.id, day: d.day, f: { note: noteOf(d.id, d.day) } }); },
+  "fill-tap"() { const x = S.sheet; if (x && x.kind === "fill" && !isSet(logsOf(x.id)[x.day])) fillHere(x, false); },
+  "fill-month"(d) { const x = S.sheet, note = x.f.note.trim(); if (note !== noteOf(x.id, x.day)) setLog(x.id, x.day, logsOf(x.id)[x.day], note); openLeaf(d.id); },
+  unfill(d) { const v = logsOf(d.id)[d.day], note = noteOf(d.id, d.day); close(); setLog(d.id, d.day, null); toast("Blanked out", () => setLog(d.id, d.day, v, note)); },
   "log-yes"(d) { fillIn(d.id, d.day, logsOf(d.id)[d.day] ? null : true); },
   log(d) { const L = get(d.id), v = L.type === "mood" ? d.v : d.v === "" ? null : +d.v; fillIn(d.id, d.day, logsOf(d.id)[d.day] === v ? null : v); },
   bump(d) {
@@ -603,7 +617,7 @@ const ACT = {
   show(d) { S.show = d.v; render(); },
   "leaf-add"(d) { addLeaf(d.id); }, "leaf-back"(d) { patch(d.id, { away: false, order: Date.now() }); },
   "leaf-away"(d) { const L = get(d.id); patch(d.id, { away: true }); if (S.sheet && S.sheet.kind === "leaf") { close(); if (S.leaf === d.id) ACT.back(); } toast(`${L.name} is put away`, () => patch(d.id, { away: false })); },
-  "leaf-set"(d) { const L = get(d.id); sheet("leaf", { id: L.id, f: { name: L.name, unit: L.unit || "", goal: L.goal ?? "" } }); },
+  "leaf-set"(d) { const L = get(d.id); sheet("leaf", { id: L.id, f: { name: L.name, unit: L.unit || "", goal: L.goal ?? "", ...(L.type === "yes" ? { ask: asks(L) } : {}) } }); },
   "leaf-art"(d) { const L = get(d.id); if (L) sheet("art", { id: L.id, f: L.type === "mood" ? { who: L.who || "cat" } : { icon: L.icon || "", tint: L.tint || "", strung: !!L.strung, grid: !!L.grid, look: L.look || "doodle", color: L.color || "" } }); },
   "stamp-set"(d) { S.sheet.set = +d.v; drawSheet(); },
   deco(d) { const p = prefs().deco || {}, now = p[d.month] || p.all || {}; sheet("deco", { month: d.month, f: { icon: now.icon || "", tint: now.tint || "", every: p[d.month] || !p.all ? "" : "1" } }); }, "f-every"(d) { S.sheet.f.every = d.v; drawSheet(); },
@@ -753,7 +767,8 @@ const FORM = {
     else put("leaf", id, { ...base, what: "tracker", type: f.type, ...(f.type === "yes" ? { look: f.look, color: COLORS[leaves("tracker").length % COLORS.length] } : {}), ...(f.type === "count" ? { unit: f.unit.trim(), goal: num(f.goal), step: 1, color: "sky" } : {}) });
     Object.assign(f, { name: "", unit: "", goal: "" }); drawSheet(); const el = $("#f-name"); if (el) el.value = ""; toast(`Added ${name}`);
   },
-  leaf() { const x = S.sheet, f = x.f, L = get(x.id), name = f.name.trim(); if (!name) return; patch(x.id, { name, ...(L.type === "count" ? { unit: f.unit.trim(), goal: num(f.goal) } : {}), }); close(); toast("Saved"); },
+  leaf() { const x = S.sheet, f = x.f, L = get(x.id), name = f.name.trim(); if (!name) return; patch(x.id, { name, ...(L.type === "count" ? { unit: f.unit.trim(), goal: num(f.goal) } : {}), ...(L.type === "yes" ? { ask: !!f.ask } : {}) }); close(); toast("Saved"); },
+  fill() { const x = S.sheet, v = logsOf(x.id)[x.day]; if (!isSet(v)) return fillHere(x, true); setLog(x.id, x.day, v, x.f.note.trim()); close(); toast("Saved"); },
   art() {
     const x = S.sheet, f = x.f, L = get(x.id); if (!L) return close();
     const was = Object.fromEntries(["who", "icon", "tint", "strung", "grid", "look", "color"].map((k) => [k, L[k]])), on = !!f.icon;

@@ -8,7 +8,7 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 ## What's in it
 
 - **Today:** the week, a one-line add box that reads the day and time out of what you type, to-dos, the day's
-  trackers to color in (swipe over a drawing to do it by hand), and what's coming up. Finishing a to-do earns a sticker. If you fall behind, pAIge offers
+  trackers to color in (swipe over a drawing to do it by hand; Art and creativity asks what you made first), and what's coming up. Finishing a to-do earns a sticker. If you fall behind, pAIge offers
   to shift the rest of the day.
 - **Calendar:** a month of squares with to-dos and bills in them, and a week view. Tap the drawings over a month to
   pick others. An event can invite other people on Almanac. When they say yes it's on their calendar too, and changes

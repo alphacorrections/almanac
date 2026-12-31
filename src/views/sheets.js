@@ -4,7 +4,7 @@ import { songsIn } from "../song.js";
 import { CATS, COLORNAMES, REPEATS, colorOf, dayTasks, durOf, fallsOn, isDone, lateToday } from "../plan.js";
 import { ICONS, iconOf } from "../flow.js";
 import { all, get, logsOf, prefs, ui } from "../store.js";
-import { COLORS, KINDS, PRESETS, mark, ownLook } from "../trackers.js";
+import { COLORS, KINDS, PRESETS, askWords, isSet, mark, ownLook } from "../trackers.js";
 import { FOLKS, MOODS, cat, cup, doodle, jar, leaf, moonMark, puff, scrap, square } from "../draw.js";
 import { STAMP_SETS, isStamp, stamp, stampName } from "../stamps.js";
 import { ic, paige as face } from "../icons.js";
@@ -92,6 +92,15 @@ export const SHEETS = {
     const L = get(x.id); if (!L) return bar("Tracker", true);
     return `${bar(esc(L.name), true)}<p class="sub">${dayName(x.day)}</p>${dayPanel(L, x.day)}<div class="btns">${btn("leaf", "See the whole month", "quiet", { id: L.id })}</div>`;
   },
+  /** A yes or no that asks what they did: the day's drawing, big enough to color in with a finger, and room for a note. */
+  fill(x) {
+    const L = get(x.id); if (!L) return bar("Tracker", true);
+    const v = logsOf(L.id)[x.day], on = isSet(v), pic = mark({ ...L, strung: false }, v, x.day), at = `data-key="big${esc(L.id)}" data-id="${esc(L.id)}" data-day="${x.day}"`;
+    return `<form data-form="fill" class="stack">${bar(esc(L.name))}${x.day === today() ? "" : `<p class="sub">${dayName(x.day)}</p>`}
+      ${on ? `<div class="bigmk" role="img" aria-label="Colored in" ${at}>${pic}</div>` : `<button type="button" class="bigmk" data-act="fill-tap" data-paint="any" aria-label="Color it in" ${at}>${pic}</button>`}
+      ${field("f-note", askWords(L), `<textarea id="f-note" name="note" maxlength="600" placeholder="A little note">${esc(x.f.note)}</textarea>`)}
+      <div class="btns"><button class="btn">${on ? "Save" : "Color it in"}</button>${on ? "" : '<p class="sub">or swipe over the drawing</p>'}${on ? btn("unfill", "Blank it out", "line", { id: L.id, day: x.day }) + btn("fill-month", "See the whole month", "quiet", { id: L.id }) : ""}</div></form>`;
+  },
   gallery(x) {
     const on = (id) => { const l = get(id); return !!l && !l.away; }, m = +today().slice(5, 7) - 1;
     const art = (p) => (p.what === "list" ? (p.style === "popcorn" ? `<svg class="dr on" viewBox="0 0 102 70" style="--c:var(--butter)"><path class="m" d="M14 58C3 58 1 45 9 39C2 28 11 17 22 20C25 7 43 3 51 12C61 2 80 6 82 19C94 17 101 29 94 39C102 48 95 60 84 57C78 68 61 69 54 61C46 70 28 69 24 58z"/></svg>` : p.style === "shelf" ? BOOKS : NOTE) : p.what === "last" ? (p.miles ? CAR : HOUSE) : p.what === "bills" ? BILL : p.what === "jars" ? jar(0.6).replace("<svg ", '<svg style="--c:var(--mint)" ') : { mood: cat("happy"), sleep: moonMark(8), count: cup(0.7).replace("<svg ", `<svg style="--c:var(--${p.color || "sky"})" `), scale: square(4), note: scrap(true).replace("<svg ", '<svg style="--c:var(--lilac)" '), yes: p.look === "vine" ? leaf(true, 0).replace("<svg ", `<svg style="--c:var(--${p.color})" `) : doodle(m) }[p.type]);
@@ -113,6 +122,7 @@ export const SHEETS = {
     return `<form data-form="leaf" class="stack">${bar("Page settings")}${f("f-name", "Name", x, "name", 'maxlength="40" required')}
       ${count ? `<div class="two">${f("f-unit", "Counting what", x, "unit", 'maxlength="20"')}${field("f-goal", "Full at", `<input id="f-goal" name="goal" data-as="num" inputmode="decimal" value="${esc(x.f.goal ?? "")}">`)}</div>` : ""}
       ${L.what === "tracker" ? `<div class="field"><p class="lab">Drawings</p><button type="button" class="lookrow" data-act="leaf-art" data-id="${esc(L.id)}"><span class="strip" aria-hidden="true">${sample({ ...L, strung: false })}</span><span>Change the drawings</span></button></div>` : ""}
+      ${L.type === "yes" ? `<label class="check"><input type="checkbox" name="ask" data-bool="1"${x.f.ask ? " checked" : ""}><span>Ask for a little note when I color it in</span></label>` : ""}
       <div class="btns"><button class="btn">Save</button></div></form><hr>
       <div class="btns">${btn("leaf-away", "Remove this page", "line", { id: L.id })}${x.sure ? "" : btn("leaf-sure", "Delete for good", "quiet")}</div>
       <p class="sub">${x.sure ? "" : "Removing keeps everything in it. You can add it back from Add or remove pages."}</p>
