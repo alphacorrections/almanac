@@ -50,7 +50,7 @@ function lift(g, had) {
 /** Makes the copy that moves. Done on the first real movement, so a tap costs nothing. */
 function pickUp(g) {
   if (g.hand || !g.n) return; const c = g.n.cloneNode(true), hand = document.createElement("div"); for (const x of [c, ...c.querySelectorAll("*:not(pattern)")]) for (const a of ["id", "data-el", "data-twin", "data-key", "data-sig", "role", "tabindex", "aria-pressed"]) x.removeAttribute(a);
-  hand.className = "hand"; hand.setAttribute("aria-hidden", "true"); hand.style.width = g.U * 1000 + "px"; c.className = `${c.className.replace(/ (sel|twin)\b/g, "")} held`; Object.assign(c.style, { left: 0, top: 0, marginLeft: 0 }); if (g.el.k === "box") c.style.minHeight = g.now.h / 10 + "cqw"; hand.append(c);
+  hand.className = `hand${g.z > 1 ? " near" : ""}`; hand.setAttribute("aria-hidden", "true"); hand.style.width = g.U * 1000 + "px"; c.className = `${c.className.replace(/ (sel|twin)\b/g, "")} held`; Object.assign(c.style, { left: 0, top: 0, marginLeft: 0 }); if (g.el.k === "box") c.style.minHeight = g.now.h / 10 + "cqw"; hand.append(c);
   g.hand = hand; g.copy = c; show(g, 1); document.body.append(hand); for (const n of every(g.el.id)) n.classList.add("away"); const f = $("#frame"); if (f && g.kind === "move") f.style.visibility = "hidden";
 }
 function show(g, up) {

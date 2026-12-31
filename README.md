@@ -22,8 +22,9 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
   - Bills (due dates only) and savings jars.
   - On my mind, for ideas that don't have a day yet.
 - **Journal:** a book. The passphrase (see below) opens the cover onto an index of every entry and a New Entry button,
-  and pages turn. A day has a writing page and a free page for text boxes, photos, stickers, washi tape and drawing, all
-  placed, sized and turned by hand. Describe a sticker, banner or frame and pAIge draws it. Extra pages can start blank. The cover's color, pattern, title and stickers are yours.
+  and pages turn. A day has a writing page and a free page. Text boxes, photos, stickers, washi tape and drawing go anywhere on
+  either one, over the fold too, all placed, sized and turned by hand. Two fingers on the paper zoom in for small writing. A day can
+  take more pages, two at a time, and the index still lists it once. Describe a sticker, banner or frame and pAIge draws it. Extra pages can start blank. The cover's color, pattern, title and stickers are yours.
 - **pAIge:** a chat with Claude about your plans. She can propose changes (add or move a to-do, add a bill, save
   an idea, fill in a tracker, add to a list). Nothing changes until you tap the change she proposes.
 - **Reminders:** a push before a timed to-do, the plan each morning, a nudge to color in the trackers, and a
@@ -68,15 +69,19 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - Lines for hard days are `line` items. They're saved like to-dos, not locked, and never put in what pAIge is sent.
 - `src/prompts.js` holds the journal's questions. They change daily, and everyone gets the same one on the same day.
 - `src/stamps.js` holds the 150 drawings for trackers and months. `mix:<set>` in a tracker's icon means one of each.
-- `src/views/book.js` is the journal's cover, index and pages, `src/views/scrap.js` its free page and tools, and `src/flip.js` turns
+- `src/views/book.js` is the journal's cover, index and pages, `src/views/scrap.js` what's placed on its pages and the tools, and `src/flip.js` turns
   the page (with reduced motion on, it just changes). A page bends as it goes over: `src/curl.js` works out the shape, and `flip.js` cuts the
   page into upright strips and moves each one. Pages are drawn first and only then start to move, as flat layers, and a sideways
-  drag carries the page under the finger. A jump of several entries takes a few blank pages with it. The book runs to the edges of the screen, and everything to tap in it is in one bar. An entry keeps its placed things in `art`, as fractions of the page, so they
-  land in the same spot on every screen. Fields it doesn't know are kept when it's saved.
+  drag carries the page under the finger. A jump of several entries takes a few blank pages with it. The book runs to the edges of the screen, and everything to tap in it is in one bar, with the tools above it. Fields an entry doesn't know are kept when it's saved.
+  More pages for a day are entries of their own, with `of` (the first one) and `n` (their place after it).
+- `src/surface.js` is where things are. An entry keeps its placed things in `art`, in units of 1/1000 of a page's width, so they land in the
+  same spot on every screen. One on the writing page (`pg: "w"`) is measured from the part it was put next to (`at`), down to the line of
+  writing (`ch`), so it stays by those words when they wrap differently. Whatever crosses the fold is drawn on both pages. Zoomed in, the
+  book sits in a box that scrolls both ways, and a line drawn there keeps how far in it was (`z`).
 - `src/flair.js` is the flourishes (things landing, stars, pop-ups rising, rows making room) and `src/crayon.js` is coloring in, by a tap or by
   hand. Both only add layers that are thrown away after, and with reduced motion on they stand still.
-- `src/hands.js` is every touch on the free page. While something is held only that one thing moves, once a frame, and nothing is redrawn
-  or saved until it's let go. Drawings, the line being drawn and everything else sit on layers of their own. Parts of a page that haven't
+- `src/hands.js` is every touch on the pages. Whatever is held is a copy above the book, and only that moves, once a frame. Nothing is
+  redrawn or saved until it's let go. The line being drawn is above the book too, so both can cross the fold. Parts of a page that haven't
   changed are skipped in a redraw (`data-sig` in `src/morph.js`).
 - `src/mine.js` checks each shape of a drawing that was made to order and rebuilds it from plain numbers and colors. Nothing from the
   server is put on the page as it came. A drawing is kept whole on the page it's on, and in a locked `mine` item for next time.
