@@ -286,7 +286,7 @@ function addPiece(more, at) {
   const id = newId().slice(0, 8), z = at && at.as ? 1 : jr.z, k = pageNow(), e = { id, w: SIZES[more.k][2], r: Math.round(Math.random() * 10 - 5), ...more }; for (const q of ["pg", "at", "o", "ch"]) delete e[q]; before(p);
   e.w = r1(e.w / z); if (e.k === "box") { e.h = r1(e.h / z); e.s = r1(e.s / z); }
   const tall = e.v ? (e.w * e.v[1]) / e.v[0] : e.k === "photo" ? e.w * (e.ar || 1) + 40 / z : e.k === "tape" ? 60 / z : e.k === "box" ? e.h : e.w, u = geo(k).u, spot = at || room(k, e.w * u, tall * u) || { x: geo(k).left + 500 * u, y: geo(k).top + 500 * u };
-  putAt(e, spot.x, spot.y); p.art = [...p.art, e]; A.sel = id; A.tool = null; A.edit = e.k === "box" && !e.t; artEdit(p); stick(nodeOf(id), e.k); reveal(id); if (A.edit) boxFocus(); return id;
+  putAt(e, spot.x, spot.y); p.art = [...p.art, e]; A.sel = id; A.tool = null; A.edit = e.k === "box" && !e.t; artEdit(p); reveal(id); if (A.edit) boxFocus(); else stick(nodeOf(id), e.k); return id;   // a box to write in just appears: an iPhone looks at where it is to make room for the keyboard
 }
 /** Starts writing at a spot on the screen: the first letter goes where the finger was. */
 function writeAt(x, y) {
