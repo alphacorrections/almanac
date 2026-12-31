@@ -25,6 +25,10 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { background: var(--ground); -webkit-text-size-adjust: 100%; }
+/* While a Home Screen app's page is shorter than the screen, iOS cuts the app's height by the clock strip: a gap at the bottom, and nothing
+   drawn in it (WebKit bug 301108). Pop-ups and the journal pin the body, and a pinned body doesn't count. So the page itself is always
+   as tall as the screen. --full is the screen's own height, from layout.js. */
+[data-app] { min-height: max(min(100lvh, calc(100% + env(safe-area-inset-top, 0px))), var(--full, 0px)); }
 body { margin: 0; min-height: max(100dvh, var(--ih, 0px)); color: var(--ink); font: 500 16px/1.4 var(--hand); overflow-wrap: anywhere;
   background-color: var(--ground); background-image: var(--dots); background-size: var(--dotsize); background-position: var(--dotpos); }
 /* Behind a pop-up the page is pinned where it was scrolled to. Hiding the overflow instead makes iOS slide everything fixed off the screen. */
@@ -322,7 +326,7 @@ small.due { align-self: flex-start; color: var(--ink); font-weight: 700; backgro
 :is([data-lay=two], [data-lay=wide]) .sq { min-height: 94px; }
 
 /* ---------- sideways, or a computer: tabs down the right edge ---------- */
-[data-lay=wide] .page { max-width: 1120px; padding-right: 108px; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-bottom: 32px; }
+[data-lay=wide] .page { max-width: 1120px; padding-right: 108px; padding-left: max(20px, var(--safe-l)); padding-bottom: 32px; }
 [data-lay=wide] .spread { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 32px; align-items: start; }
 [data-lay=wide] .nav { left: auto; right: max(12px, calc(50% - 548px)); top: max(calc(var(--top) + 12px), 20px); bottom: auto; width: 78px; height: auto; padding: 8px 0; grid-template-columns: 1fr; gap: 4px; justify-items: center; }
 [data-lay=wide] .add { margin: 4px 0 8px; box-shadow: none; }
@@ -333,6 +337,7 @@ small.due { align-self: flex-start; color: var(--ink); font-weight: 700; backgro
 [data-short] .page { gap: 12px; } [data-short] h1 { font-size: 36px; }
 /* a phone on its side: the clock or camera takes a strip at one end, so everything keeps out of it and the middle moves over to match */
 [data-short] { --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); --shift: calc((var(--safe-l) - var(--safe-r)) / 2); }
+[data-eye=left] { --safe-r: 0px; } [data-eye=right] { --safe-l: 0px; }   /* the end without the camera is free to use */
 [data-short][data-lay=two] .page { padding-left: calc(10px + var(--safe-l)); padding-right: calc(10px + var(--safe-r)); }
 [data-short][data-lay=two] .page:has(> .spread)::after { left: calc(50% - 1px + var(--shift)); }
 [data-short][data-lay=two] .nav { left: calc(10px + var(--safe-l)); right: calc(50% + 14px - var(--shift)); }
@@ -523,7 +528,9 @@ button.garland { width: 100%; min-height: 46px; align-items: center; } .garland 
 .bbar .half { flex: 1 1 0; min-width: 0; padding: 0 4px; display: flex; align-items: center; gap: 6px; } .bbar .half + .half { padding-left: 14px; } .bbar .half:first-child { padding-right: 14px; } .half #jr-state { font-size: 13px; }
 /* wide, or on its side: the bar goes down the right edge, under the clock on the Duo */
 :is([data-lay=wide], [data-short]) .book { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 62px; gap: 0; padding-bottom: 5px; } :is([data-lay=wide], [data-short]) .book[data-at=cover] { padding-bottom: 10px; }
-:is([data-lay=wide], [data-short]) .bbar { flex-direction: column; justify-content: flex-start; gap: 8px; padding: 6px 0 calc(var(--safe-b) * .5 + 4px); min-height: 0; overflow-y: auto; scrollbar-width: none; } [data-short] .bbar { gap: 3px; padding-top: 2px; } .bbar .gap { min-height: 0; }
+:is([data-lay=wide], [data-short]) .bbar { flex-direction: column; justify-content: flex-start; gap: 8px; padding: 6px 0 calc(var(--safe-b) * .5 + 4px); min-height: 0; overflow-y: auto; scrollbar-width: none; } [data-short] .bbar { gap: 3px; padding-top: 2px; } .bbar .gap { min-height: 0; } [data-short] #jr-state { display: none; }
+/* other iPhones on their side: the bar goes in the end the camera isn't in, clear of the screen's round corners */
+[data-eye] .book { grid-template-columns: minmax(0, 1fr) 66px; } [data-eye=right] .book:not([data-at=cover]) { grid-template-columns: 66px minmax(0, 1fr); } [data-eye=right] .bbar { order: -1; } [data-eye] .bbar { padding: 20px 0; gap: 2px; }
 /* Open, the band across the top takes no taps, but paper can still run under it */
 [data-duo]:is([data-lay=two], [data-lay=wide]) .book { padding-top: 4px; } [data-duoside] .book { grid-template-columns: minmax(0, 1fr) 78px; } [data-duoside] .book[data-at=cover] { grid-template-columns: minmax(0, 1fr); padding-right: 78px; } [data-duoside] .bbar { padding-top: 112px; }
 .leaves { min-height: 0; position: relative; margin: 0 4px; padding: 4px 7px 6px 4px; border: 2px solid var(--ink); border-radius: 8px 18px 18px 8px; background: var(--cover); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }

@@ -89,6 +89,10 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - `version.json` is how an open app learns there's an update. Change it with every release.
 - The page behind a pop-up is pinned (`freeze` in `src/main.js`), not locked with `overflow: hidden`. In a Home Screen app iOS slides everything
   fixed off the screen when that's done to a scrolled page (WebKit bug 259568).
+- The page is always at least a screen tall in the Home Screen app (`[data-app]` in `src/style.css`, `--full` from `src/layout.js`). When it isn't, iOS cuts
+  the app's height by the clock strip and leaves a gap at the bottom (WebKit bug 301108), and a pinned body doesn't count as tall. For the same reason
+  the band under the clock on the open Duo is a fixed 82 points, not worked out from the height. The test phones do all of this too (`real_edges` in `tests/kit.py`).
+- On other iPhones held sideways, `data-eye` says which end the camera is at, and the other end is used.
 - The icon is `tools/icon.svg`. After changing it, run `python3 tools/icons.py`, raise the `?v=` on the icon links, and raise `CACHE` in `sw.js`.
 - Fonts are Shantell Sans and Caveat Brush, both under the SIL Open Font License (`fonts/LICENSE.txt`).
   Sunset and moon phase come from SunCalc, worked out on the phone.

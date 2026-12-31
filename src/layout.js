@@ -2,6 +2,14 @@
 //   one: a phone, or the Duo closed     two: the Duo open, two pages with the fold between
 //   wide: the Duo open sideways, or a computer
 const E = document.documentElement;
+// How far the clock, the camera and the home bar reach in from each side.
+const edge = document.createElement("i"); edge.setAttribute("aria-hidden", "true"); edge.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)"; E.append(edge);
+/** How tall the whole screen is, for a Home Screen app on an iPhone. 0 means it can't be told. */
+function screenTall(w, h, duo, lo, hi) {
+  if (navigator.standalone !== true) return 0;
+  const f = duo ? { 466: 678, 469: 669, 669: 951, 951: 669, 678: 466, 594: 466 }[w] || 0 : w > h ? lo : hi;
+  return f >= h && f - h < 100 ? f : 0;   // anything else is a size on its way to being another one
+}
 let last = "";
 export let lay = "one";
 export function readLayout() {
@@ -10,13 +18,18 @@ export function readLayout() {
   lay = w < 640 ? "one" : w < 760 ? "two" : "wide";
   const fold = duo && app && lay === "one" && w > 440 && h > w;                         // closed and upright: the clock pill is down the right edge
   const openUp = duo && app && lay === "two" && h > 700, openSide = duo && app && lay === "wide" && h > 500;
-  // Open, a band across the top takes no taps. Only the part of it that lies over the page counts.
-  const band = openUp ? Math.max(0, 82 - (951 - h)) : openSide ? Math.max(0, 82 - (669 - h)) : null;
-  const key = [lay, fold, band, openSide, h < 480].join();
-  E.style.setProperty("--ih", h + "px"); E.toggleAttribute("data-duo", duo);
+  const pad = getComputedStyle(edge), inset = (s) => parseFloat(pad["padding" + s]) || 0, turned = w > h && h < 480;
+  // Open, a band across the top takes no taps. The page always runs under it. (It was once worked out from the height, but iOS
+  // reports a short height at times, and then everything slid up under the clock.)
+  const band = openUp || openSide ? Math.max(82, inset("Top")) : null;
+  // Other iPhones on their side keep both ends clear, though the camera is only at one. The other end can be used.
+  const way = typeof window.orientation === "number" ? (window.orientation + 360) % 360 : (screen.orientation || {}).angle, eye = !duo && app && turned && inset("Left") > 20 && inset("Right") > 20 ? (way === 90 ? "left" : way === 270 ? "right" : "") : "";
+  const key = [lay, fold, band, openSide, h < 480, eye].join();
+  E.style.setProperty("--full", app ? screenTall(w, h, duo, lo, hi) + "px" : "0px");
+  E.style.setProperty("--ih", h + "px"); E.toggleAttribute("data-duo", duo); E.toggleAttribute("data-app", app);
   if (key === last) return false;
   last = key;
-  E.dataset.lay = lay;
+  E.dataset.lay = lay; if (eye) E.dataset.eye = eye; else delete E.dataset.eye;
   E.toggleAttribute("data-fold", fold); E.toggleAttribute("data-duoside", openSide); E.toggleAttribute("data-short", h < 480);
   if (band == null) E.style.removeProperty("--top"); else E.style.setProperty("--top", band + "px");
   if (fold) E.style.setProperty("--top", "0px");

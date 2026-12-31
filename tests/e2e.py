@@ -105,7 +105,7 @@ AUDIT = """() => {
     if (fold && !fixed && r.right > w - 84 + 2 && top < 245) out.push('in the clock pill corner: ' + name + ' at ' + Math.round(r.right) + ',' + Math.round(top));
     if (fold && box && Math.max(r.top, box.getBoundingClientRect().top) < 245 && r.right > w - 84) out.push('sheet control beside the pill: ' + name);
     if ((sr && r.right > w - sr + 2 || sl && r.left < sl - 2) && !row) out.push('in the clock strip: ' + name);
-    if (band && top < band - 1) out.push('in the top band, where taps do nothing: ' + name + ' at y ' + Math.round(top));
+    if (band && (box ? Math.max(r.top, box.getBoundingClientRect().top) : top) < band - 1) out.push('in the top band, where taps do nothing: ' + name + ' at y ' + Math.round(top));
     if (E.hasAttribute('data-duoside') && fixed && r.right > w - 70 && r.top < 112) out.push('under the sideways clock pill: ' + name);
     if (lay === 'two' && !short && r.left < mid - 6 && r.right > mid + 6 && !el.closest('.squares')) out.push('across the fold: ' + name);
     const week = (sl || sr) && el.matches('.mdays button, .day') && r.width > 33;   // seven days across half a page on its side
@@ -402,6 +402,7 @@ def local(b, store):
 
 def journal(p):
     tab(p, "journal")
+    p.evaluate("document.querySelector('#toast').innerHTML = ''")   # the last thing it said would cover the button
     ok(see(p, ".box", "A journal only you can open"), "the journal starts by asking for a passphrase")
     p.fill("#p1", "short")
     p.fill("#p2", "short")
@@ -644,7 +645,7 @@ def scrolled(b, store):
         ph.evaluate("scrollTo(0, document.body.scrollHeight)")
         y, nav = ph.evaluate("scrollY"), ph.evaluate("document.querySelector('.nav').getBoundingClientRect().top")
         spot = ph.evaluate("document.querySelector('[data-act=hard]').getBoundingClientRect().top")
-        ph.click("[data-act=hard]")
+        ph.evaluate("document.querySelector('[data-act=hard]').click()")   # a tap that doesn't scroll anything out of the way first
         got = ph.evaluate("""(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), a = r('.shade'), s = r('.sheet'), b = getComputedStyle(document.body);
           return { shade: [a.top, a.bottom], sheet: s.top >= 0 && s.bottom <= innerHeight + 1, nav: r('.nav').top, link: document.querySelector('.page [data-act=hard]').getBoundingClientRect().top, hides: b.overflow + getComputedStyle(document.documentElement).overflow, scroll: scrollY, h: innerHeight }; })()""")
         ok(y > 40 and got["shade"] == [0, got["h"]] and got["sheet"] and abs(got["nav"] - nav) < 1, f"{size}: Hard day opens where you can see it, from the bottom of a long day", str(got))
@@ -652,6 +653,44 @@ def scrolled(b, store):
         snap(ph, f"52-{size}-hard", size)
         close(ph)
         ok(ph.evaluate("scrollY") == y, f"{size}: closing it leaves you where you were", str(ph.evaluate("scrollY")))
+        ph.context.close()
+
+
+def short_screen(b, store):
+    """Dec 30, on Kevin's phone: opening pAIge slid the whole page up under the clock and left a gap at the bottom, and the journal had the
+    same gap. A pinned page doesn't count as tall, so iOS cut the app's height (kit.real_edges does the same)."""
+    where = "(() => { const r = (s) => { const e = document.querySelector(s); return e ? Math.round(e.getBoundingClientRect().top) : null; }; return { h1: r('.page h1'), add: r('.quick'), nav: r('.nav'), top: getComputedStyle(document.documentElement).getPropertyValue('--top') }; })()"
+    tall = "[Math.round(document.documentElement.getBoundingClientRect().height), document.documentElement.scrollHeight, innerHeight]"
+    for size, clock in (("side", 82), ("open", 82), ("fold", 0), ("iphone", 59), ("iphone-side", 0), ("iphone-side-r", 0)):
+        ph = phone(b, size)
+        full = SIZES[size][1]
+        ph.wait_for_timeout(1300)
+        now = ph.evaluate(where)
+        ok(ph.evaluate(tall)[2] == full and now["h1"] >= clock, f"{size}: a page with little on it still gets the whole screen, below the clock", str((now, ph.evaluate(tall))))
+        for act in (".top [data-act=paige]", ".top [data-act=settings]", ".add"):
+            ph.click(act)
+            at_once = ph.evaluate(where)
+            ph.wait_for_timeout(1300)   # the layout is read again every second
+            later, a = ph.evaluate(where), ph.evaluate("document.querySelector('.shade').getBoundingClientRect().bottom")
+            ok(at_once == now and later == now, f"{size}: nothing behind moves when {act.split('=')[-1].strip('.]')} opens", f"{now} {at_once} {later}")
+            ok(ph.evaluate(tall) == [full, full, full] and a == full, f"{size}: and it's covered to the bottom", str((ph.evaluate(tall), a)))
+            close(ph)
+        tab(ph, "journal")
+        ph.fill("#p1", "seven small green frogs")
+        ph.fill("#p2", "seven small green frogs")
+        ph.click("form[data-form=lock-new] .btn")
+        ph.wait_for_selector(".code", timeout=15000)
+        ph.click("[data-act=code-done]")
+        index(ph)
+        ph.wait_for_timeout(1300)
+        got = ph.evaluate("(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), all = [...document.querySelectorAll('.book button')].map((e) => e.getBoundingClientRect()); return { book: r('.leaves').bottom, bar: r('.bbar').bottom, first: Math.min(...all.map((q) => q.top)), left: Math.min(r('.leaves').left, r('.bbar').left), right: Math.max(...all.map((q) => q.right), r('.leaves').right) }; })()")
+        ok(ph.evaluate(tall) == [full, full, full] and full - max(got["book"], got["bar"]) <= 16, f"{size}: the journal reaches the bottom of the screen", str((got, ph.evaluate(tall))))
+        ok(got["first"] >= clock, f"{size}: with nothing to tap under the clock", str(got))
+        clear = {"iphone-side": 59}.get(size, 0), {"iphone-side-r": 59}.get(size, 0)   # only the end with the camera is kept clear
+        ok(got["left"] - clear[0] <= 14 and SIZES[size][0] - got["right"] - clear[1] <= 18, f"{size}: and it runs from side to side", str(got))
+        ph.evaluate("scrollTo(0, 60)")
+        ok(ph.evaluate("scrollY") == 0, f"{size}: the book can't be pushed up", str(ph.evaluate("scrollY")))
+        snap(ph, f"53-{size}-short", size)
         ph.context.close()
 
 
@@ -708,6 +747,7 @@ def main(b, store):
     sizes(b, store)
     folding(b, store)
     scrolled(b, store)
+    short_screen(b, store)
     night(b, store)
     print(f"\npassed {passed}, failed {len(failed)}")
     if failed:
