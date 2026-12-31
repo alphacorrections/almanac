@@ -7,7 +7,7 @@
 // Spotify sends people back here with ?code&state, and they're passed on to the app.
 // It can only add playlists. It never reads what someone listens to. Spotify's terms don't allow its content to go
 // to an AI model, so nothing from here is ever part of what pAIge is sent.
-import { cors, db, json, userOf } from "../_shared/util.ts";
+import { cors, db, json, oops, userOf, within } from "../_shared/util.ts";
 
 const env = (k: string, d = "") => Deno.env.get(k) || d;
 const ID = () => env("SPOTIFY_CLIENT_ID"), SECRET = () => env("SPOTIFY_CLIENT_SECRET");
@@ -45,7 +45,7 @@ async function api(key: string, method: string, path: string, body?: unknown) {
   return j;
 }
 
-Deno.serve(async (req) => {
+Deno.serve(within("spotify", 60000, async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     if (req.method === "GET") {
@@ -100,8 +100,5 @@ Deno.serve(async (req) => {
       }
     }
     return json({ ok: false, error: "Unknown request." });
-  } catch (e) {
-    console.error("spotify", e);
-    return json({ ok: false, error: "Something went wrong on the server. Try again." });
-  }
-});
+  } catch (e) { return oops("spotify", e); }
+}));

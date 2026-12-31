@@ -203,8 +203,8 @@ def make(store):
                 with store.lock:
                     mine = store.rows.setdefault(uid, {})
                     for r in b:
-                        if set(r) - {"id", "kind", "data", "deleted", "edited_at"} or not re.fullmatch(r"[a-z]{1,24}", r["kind"]) or not 1 <= len(r["id"]) <= 80 or len(json.dumps(r["data"])) >= 200000:
-                            return self.send(400, {"message": f"new row for relation \"items\" violates check constraint ({r['id']}, {r['kind']})"})
+                        if set(r) - {"id", "kind", "data", "deleted", "edited_at"} or not re.fullmatch(r"[a-z]{1,24}", r["kind"]) or not 1 <= len(r["id"]) <= 80 or len(json.dumps(r["data"])) >= 500000:
+                            return self.send(400, {"code": "23514", "message": f"new row for relation \"items\" violates check constraint ({r['id']}, {r['kind']})"})
                     for r in b:
                         edited, old = when(r["edited_at"]), mine.get(r["id"])
                         if edited > store.now() + timedelta(minutes=5):

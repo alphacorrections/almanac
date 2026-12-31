@@ -1,0 +1,29 @@
+name: Check
+
+# Runs the tests on every branch, and again before anything is deployed (supabase.yml calls it).
+on:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: The page is built from the source
+        run: npm run build && git diff --exit-code --stat -- index.html
+      - name: Rules and dates
+        run: node --test tests/*.test.mjs
+      - name: Database changes, on a throwaway Postgres
+        run: sudo env "PATH=$PATH" bash tests/db/run.sh
+      - name: Server functions, with outages
+        run: sudo env "PATH=$PATH" bash tests/fn/run.sh

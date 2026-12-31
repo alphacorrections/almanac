@@ -18,7 +18,7 @@ export function pullTally(force) {
   return (TALLY.busy = (async () => {
     const was = JSON.stringify((ui.due && ui.due.items) || []);
     try {
-      const j = await (await fetch(__TALLY__ + "/functions/v1/almanac", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) })).json();
+      const j = await (await fetch(__TALLY__ + "/functions/v1/almanac", { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(20000), body: JSON.stringify({ code }) })).json();
       if (prefs().tally !== code) return false;
       if (j.ok) { TALLY.err = ""; ui.due = { at: Date.now(), items: j.items }; }
       else { TALLY.err = j.error || "Tally couldn’t answer. Try again."; if (j.gone) ui.due = { at: Date.now(), items: [] }; }

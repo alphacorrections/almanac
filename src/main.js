@@ -5,7 +5,7 @@ import { ic } from "./icons.js";
 import { applyTheme } from "./theme.js";
 import { lay, readLayout, watchLayout } from "./layout.js";
 import { CLOUD } from "./cloud.js";
-import { onSync, run as syncNow, signOut, soon, sync } from "./sync.js";
+import { onSync, run as syncNow, signOut, soon, stuck, sync } from "./sync.js";
 import { morph } from "./morph.js";
 import { COLORS, isSet, mark, presetOf } from "./trackers.js";
 import { changePass, freshCode, makeLock, openLock, seal, unseal } from "./lock.js";
@@ -47,6 +47,7 @@ function render() {
   if (S.update) notes.push(bubble("A new version is ready.", btn("reload", "Update"), "Update"));
   if (!disk.ok) notes.push('<p class="err" role="alert">This phone isn’t letting Almanac save. Free up some storage, and don’t close the app until this goes away.</p>');
   if (sync.state === "lost") notes.push(`<p class="err">You’re signed out, so changes stay on this phone. ${btn("settings", "Sign in", "quiet")}</p>`);
+  const held = stuck(); if (held.length) { const p = held.find((x) => x.kind === "page"), q = p && jr.pages.get(p.id); notes.push(`<p class="err" role="alert">${p ? `${q ? `Your journal page for ${esc(midSentence(q.day))}` : "A journal page"} is too big to copy to your other devices. It’s safe on this phone. Take a few things off it, or carry on with More pages.` : `${held.length === 1 ? "One thing" : `${held.length} things`} couldn’t be copied to your other devices. Everything else is up to date.`}</p>`); }
   const head = `<div class="headblock">${v.head}</div>${notes.length ? `<div class="notes">${notes.join("")}</div>` : ""}`;
   // Open like a book, the top of the page belongs to the left side and the right side starts level with it.
   const body = v.full ? `${head}<div class="full">${v.full}</div>`
@@ -424,7 +425,7 @@ async function pgSend(q) {
   pg.msgs.push({ role: "user", text: q }); pg.busy = true; pg.err = ""; box(""); pgDraw();
   const d = planner(), day = today(), back = (why) => { pg.msgs.pop(); box(q); pg.err = why; };
   try {
-    const j = await CLOUD.fn("paige", { messages: pg.msgs.slice(-12).map((m) => ({ role: m.role, content: m.raw || m.text })), context: contextOf(d, day, nowMin()), tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    const j = await CLOUD.fn("paige", { live: true, messages: pg.msgs.slice(-12).map((m) => ({ role: m.role, content: m.raw || m.text })), context: contextOf(d, day, nowMin()), tz: Intl.DateTimeFormat().resolvedOptions().timeZone }, 130000);
     if (j && j.left != null) pg.left = j.left;
     if (j && j.ok) { const r = readReply(j.text, d, day); pg.msgs.push({ role: "assistant", text: r.text || "Here’s what I’d change.", raw: j.text, acts: r.acts }); }
     else back((j && j.error) || "I couldn’t answer that. Try again.");
@@ -697,7 +698,7 @@ const ACT = {
   },
   unloc() { delete ui.loc; saveUi(); applyTheme(); render(); },
   "other-email"() { S.sheet.code = false; S.sheet.err = ""; drawSheet(); },
-  sync() { syncNow(); render(); }, reload() { location.reload(); },
+  sync() { syncNow(); render(); }, reload() { const w = navigator.serviceWorker && navigator.serviceWorker.controller; if (w) w.postMessage({ retry: true }); setTimeout(() => location.reload(), w ? 60 : 0); },
   async signout() { const x = S.sheet; await jrSave(); try { await signOut(); ui.stay = false; ui.welcomed = false; saveUi(); Object.assign(jr, { keys: {}, pages: new Map(), mine: new Map(), open: null, at: "index", code: "" }); dropPics(); pg.msgs = []; pg.left = null; try { localStorage.removeItem(PG); } catch (e) { /* nothing to clear */ } applyTheme(); toast("Signed out. This phone’s copy is cleared."); } catch (e) { x.err = e.message; } render(); },
 };
 const FORM = {
@@ -869,7 +870,7 @@ onChange((remote) => {
   if (remote) { applyTheme(); spotFill(); tallySoon(); } else soon(); render(); if (isOpen()) readPages(); PUSH.soon();
 });
 SHARE.moved = () => { render(); PUSH.soon(); if (S.sheet && ["task", "guest", "settings"].includes(S.sheet.kind)) drawSheet(); };
-onSync(() => { if (sync.state === "ok") syncShares(); if (S.sheet && S.sheet.kind === "settings") drawSheet(); if (sync.state === "lost" || (sync.state === "ok" && retryPics())) render(); });
+onSync(() => { if (sync.state === "ok") syncShares(); if (S.sheet && S.sheet.kind === "settings") drawSheet(); const held = stuck().length; if (sync.state === "lost" || (sync.state === "ok" && retryPics()) || held !== S.held) { S.held = held; render(); } });
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden) { awaySince = Date.now(); jrSave(); return; }
   if (isOpen() && !ui.stay && awaySince && Date.now() - awaySince > 120000) await jrLock(true);
@@ -889,7 +890,12 @@ watchDrag({
     toast(`${t.title}: ${date === day ? (to == null ? "any time" : fmtTime(to)) : `${midSentence(date)}${to == null ? "" : " at " + fmtTime(to)}`}${t.repeat ? ", just this once" : ""}`, undo);
   },
 });
-wake().then(jrStay).then(() => go(location.hash.slice(1)));
+/** The app is on the screen: the way back to the last version isn't needed, and this one is worth keeping. */
+function up() {
+  window.almanacUp = true; clearTimeout(window.almanacWait); try { sessionStorage.removeItem("almanac.again"); } catch (e) { /* only used when it doesn't open */ }
+  const mark = document.documentElement.dataset.try, w = mark && navigator.serviceWorker && navigator.serviceWorker.controller; if (w) w.postMessage({ opened: mark });
+}
+wake().then(() => { if ($(".nav") || $(".book")) up(); }).then(jrStay).then(() => go(location.hash.slice(1)));
 watchLayout(() => { jr.z = 1; render(); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

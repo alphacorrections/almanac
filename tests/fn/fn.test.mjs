@@ -7,21 +7,22 @@ import { after, before, test } from "node:test";
 
 const A = "00000000-0000-0000-0000-0000000000aa", B = "00000000-0000-0000-0000-0000000000bb";
 const FAKE = 54813, WHO = { "tok-a": { id: A, email: "a@test" }, "tok-b": { id: B, email: "b@test" }, "tok-c": { id: "00000000-0000-0000-0000-0000000000cc", email: "c@test" } };
-const seen = { claude: [], wakes: [], spot: [] }, next = { claude: [], token: null, playlist: 201 };
+const seen = { claude: [], wakes: [], spot: [] }, next = { claude: [], token: null, playlist: 201, auth: "", push: "" };
 const sql = (q) => execFileSync(process.env.PSQL, ["-X", "-h", "127.0.0.1", "-p", "54332", "-U", "postgres", "-At", "-c", q], { encoding: "utf8" }).trim();
 
 // Stands in for Supabase sign-in, the Claude API, and the push services phones register with.
 const fake = http.createServer((req, res) => {
   let raw = ""; req.on("data", (c) => (raw += c)); req.on("end", () => {
     const send = (code, o) => { res.writeHead(code, { "content-type": "application/json" }); res.end(o ? JSON.stringify(o) : ""); };
-    if (req.url === "/auth/v1/user") { const u = WHO[(req.headers.authorization || "").replace("Bearer ", "")]; return u ? send(200, u) : send(401, { msg: "bad token" }); }
+    if (req.url === "/auth/v1/user") { if (next.auth === "hang") return; if (next.auth === "down") return send(503, { message: "upstream" }); const u = WHO[(req.headers.authorization || "").replace("Bearer ", "")]; return u ? send(200, u) : send(401, { msg: "bad token" }); }
     if (req.url === "/v1/messages") {
       seen.claude.push({ headers: req.headers, body: JSON.parse(raw) });
       const r = next.claude.shift() || { status: 200, body: { content: [{ type: "thinking", thinking: "hm" }, { type: "text", text: "Hi! You have 2 things left today." }], stop_reason: "end_turn" } };
+      if (r.hang) return;   // never answers
       if (r.sse) {   // Claude answering a piece at a time
         res.writeHead(200, { "content-type": "text/event-stream" }); const say = (o) => res.write(`event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`);
         say({ type: "message_start", message: { content: [] } }); say({ type: "ping" }); say({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "" } });
-        let i = 0; const go = () => { if (res.destroyed) { seen.cut = true; return; } if (i < r.sse.length) { const t = r.sse[i++]; say(typeof t === "string" ? { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: t } } : t); return setTimeout(go, r.wait || 2); } say({ type: "message_delta", delta: { stop_reason: r.why || "end_turn" }, usage: { output_tokens: 9 } }); say({ type: "message_stop" }); res.end(); };
+        let i = 0; const go = () => { if (res.destroyed) { seen.cut = true; return; } if (r.stall && i >= r.stall) return; if (i < r.sse.length) { const t = r.sse[i++]; say(typeof t === "string" ? { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: t } } : t); return setTimeout(go, r.wait || 2); } say({ type: "message_delta", delta: { stop_reason: r.why || "end_turn" }, usage: { output_tokens: 9 } }); say({ type: "message_stop" }); res.end(); };
         return go();
       }
       return send(r.status, r.body);
@@ -29,7 +30,7 @@ const fake = http.createServer((req, res) => {
     if (req.url.startsWith("/oembed")) { const u = new URL(req.url, "http://x").searchParams.get("url"); return u.includes("gone") ? send(404) : send(200, { title: "Cut To The Feeling", thumbnail_url: u.includes("album") ? "http://evil.test/x.png" : "https://image-cdn-fa.spotifycdn.com/image/ab67" }); }
     if (req.url === "/api/token") { const f = Object.fromEntries(new URLSearchParams(raw)); seen.spot.push({ at: "token", f, auth: req.headers.authorization }); return next.token ? send(400, { error: next.token }) : send(200, { access_token: "at-1", refresh_token: f.grant_type === "refresh_token" ? "rt-2" : "rt-1", expires_in: 3600 }); }
     if (req.url.startsWith("/spot/")) { const o = raw ? JSON.parse(raw) : null; seen.spot.push({ at: req.url.slice(5), o, auth: req.headers.authorization }); return req.url === "/spot/me" ? send(200, { display_name: "Kev" }) : req.url === "/spot/me/playlists" ? send(next.playlist, { id: "PL1" }) : send(201, { snapshot_id: "s" }); }
-    if (req.url.startsWith("/wake/")) { seen.wakes.push({ url: req.url, auth: req.headers.authorization, len: raw.length }); return send(req.url.includes("gone") ? 410 : 201); }
+    if (req.url.startsWith("/wake/")) { seen.wakes.push({ url: req.url, auth: req.headers.authorization, len: raw.length }); if (next.push === "hang" || req.url.includes("hang")) return; if (next.push === "down") return send(503); return send(req.url.includes("gone") ? 410 : 201); }
     send(404, { message: "no such path" });
   });
 });
@@ -38,7 +39,7 @@ const SPOTENV = { SPOTIFY_CLIENT_ID: "cid", SPOTIFY_CLIENT_SECRET: "shh", SPOTIF
 const procs = [];
 function fn(name, port, more = {}) {
   const env = { ...process.env, DENO_SERVE_ADDRESS: `tcp:127.0.0.1:${port}`, SUPABASE_URL: `http://127.0.0.1:${FAKE}`, SUPABASE_DB_URL: "postgres://postgres@127.0.0.1:54332/postgres",
-    ANTHROPIC_BASE_URL: `http://127.0.0.1:${FAKE}`, ANTHROPIC_API_KEY: "test-key", TICK_KEY: "tick-test", ALMANAC_TEST: "1", DENO_NO_PACKAGE_JSON: "1", PAIGE_DAILY_CAP: "3", PAIGE_DAILY_TOTAL: "5", NO_COLOR: "1", ...more };
+    ANTHROPIC_BASE_URL: `http://127.0.0.1:${FAKE}`, ANTHROPIC_API_KEY: "test-key", TICK_KEY: "tick-test", ALMANAC_TEST: "1", DENO_NO_PACKAGE_JSON: "1", AUTH_WAIT_MS: "1500", PAIGE_WAIT_MS: "3000", STICKER_QUIET_MS: "1500", PUSH_WAIT_MS: "1200", PAIGE_DAILY_CAP: "3", PAIGE_DAILY_TOTAL: "5", NO_COLOR: "1", ...more };
   for (const k of Object.keys(more)) if (more[k] == null) delete env[k];
   const p = spawn("node_modules/.bin/deno", ["run", "--allow-net", "--allow-env", "--no-prompt", `supabase/functions/${name}/index.ts`], { env, stdio: ["ignore", "pipe", "pipe"] });
   procs.push(p); let log = ""; p.stdout.on("data", (d) => (log += d)); p.stderr.on("data", (d) => { log += d; if (process.env.FN_LOG) process.stderr.write(d); });
@@ -79,8 +80,8 @@ test("pAIge: answers, sends the planner as data, and counts the message", async 
   assert.equal(sql(`select n from public.ai_usage where user_id = '${A}'`), "1");
 });
 test("pAIge: a failed answer isn't counted, and says why", async () => {
-  next.claude.push({ status: 529, body: { error: { type: "overloaded_error", message: "Overloaded" } } });
-  const r = await ask("again?");
+  const busy = { status: 529, body: { error: { type: "overloaded_error", message: "Overloaded" } } }; next.claude.push(busy, busy, busy);
+  const r = await ask("again?"); assert.equal(next.claude.length, 0, "tried three times");
   assert.equal(r.ok, false); assert.match(r.error, /overloaded/i); assert.equal(sql(`select n from public.ai_usage where user_id = '${A}'`), "1");
   next.claude.push({ status: 200, body: { content: [{ type: "thinking", thinking: "..." }], stop_reason: "max_tokens" } });
   const e = await ask("and again?");
@@ -337,4 +338,47 @@ test("stickers: closing it stops Claude too", async () => {
 test("stickers and messages share one daily limit", async () => {
   sql(`delete from public.ai_usage where user_id = '${B}'`); for (let i = 0; i < 4; i++) { next.claude.push({ sse: ['{"size":[100,100]}', '{"c":[1,2,3],"f":"sky"}'] }); await draw({ want: "x" }); }
   const n = seen.claude.length, r = await draw({ want: "x" }); assert.match(r.rows[0].error, /4 messages and stickers today/); assert.equal(seen.claude.length, n);
+});
+
+// ---- when something around it breaks. Each wait is short here; the real ones are in the functions.
+const fresh = () => { sql("delete from public.ai_usage; delete from public.ai_total"); next.claude.length = 0; }, used = () => sql(`select coalesce(sum(n), 0) from public.ai_usage`), timed = async (p) => { const t = Date.now(), r = await Promise.race([p, new Promise((y) => setTimeout(y, 12000, { status: "no answer after 12 s" }))]); return [r, Date.now() - t]; };
+const due = (id, tag = id, ago = "1 minute") => sql(`insert into public.nudges (user_id, id, at, title, tag) values ('${A}', '${id}', now() - interval '${ago}', 'Laundry', '${tag}')`), tick = () => call(PUSH, { tick: true }, null, { "x-almanac-tick": "tick-test" });
+const phone = (name) => sql(`insert into public.push_subs (endpoint, user_id) values ('http://127.0.0.1:${FAKE}/wake/${name}', '${A}') on conflict do nothing`), wiped = () => { sql("delete from public.push_queue; delete from public.nudges; delete from public.push_subs"); seen.wakes.length = 0; next.push = ""; }, isSent = (id) => sql(`select sent_at is not null from public.nudges where id = '${id}'`) === "t";
+test("trouble: Claude never answers, so pAIge gives up, says so, and doesn't count it", async () => {
+  fresh(); next.claude.push({ hang: true }); const [r, ms] = await timed(ask("hello?")); assert.equal(r.ok, false); assert.match(r.error, /took too long/); assert.ok(ms < 6000, ms + " ms"); assert.equal(used(), "0");
+  next.claude.push({ hang: true }); const [s] = await timed(ask("hello?", "tok-a", { live: true })); assert.match(s.error, /took too long/); assert.equal(used(), "0");
+});
+test("trouble: Claude is busy for a moment, and the answer still comes, once", async () => {
+  fresh(); next.claude.push({ status: 529, body: {} }); const r = await ask("hi", "tok-a", { live: true }); assert.deepEqual([r.ok, r.left], [true, 2]); assert.equal(used(), "1");
+});
+test("trouble: a drawing that stops arriving ends, and keeps what came", async () => {
+  fresh(); next.claude.push({ hang: true }); const [r] = await timed(call(STICK, { want: "a cat" }, "tok-a")); assert.match(r.error || "", /took too long/); assert.equal(used(), "0");
+  next.claude.push({ sse: ['{"size":[100,100],"name":"Cat","edge":true}\n', '{"c":[50,50,30],"f":"pink"}\n', "x"], stall: 2 });
+  const [t] = await timed(fetch(`http://127.0.0.1:${STICK}/`, { method: "POST", headers: { "content-type": "application/json", Authorization: "Bearer tok-a" }, body: JSON.stringify({ want: "a cat" }) }).then((q) => q.text())); assert.equal(typeof t, "string", "it never ended");
+  const rows = t.trim().split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l)); assert.equal(rows.filter((o) => o.c).length, 1); assert.equal(rows.at(-1).end, true); assert.equal(rows.at(-1).cut, true);
+});
+test("trouble: sign-in is down, and nobody is told to sign in again", async () => {
+  for (const how of ["down", "hang"]) { next.auth = how; for (const port of [PAIGE, STICK, PUSH, SHARE, SLEEP, SPOT]) { const [r, ms] = await timed(call(port, { action: "status", messages: [{ role: "user", content: "x" }], want: "x" }, "tok-a")); assert.equal(r.status, 503, `${port} ${how}: ${JSON.stringify(r)}`); assert.match(r.error, /having trouble/); assert.ok(r.ref); assert.ok(ms < 4000); } }
+  next.auth = ""; assert.equal((await call(PUSH, { action: "status" }, "tok-a")).ok, true);
+});
+test("trouble: the push service is down for a bit, and the reminder still arrives, once", async () => {
+  wiped(); phone("p1"); due("late.1"); next.push = "down"; let r = await tick(); assert.deepEqual([r.sent, r.again, isSent("late.1")], [0, 1, false]);
+  next.push = "hang"; const [h, ms] = await timed(tick()); assert.equal(h.again, 1); assert.ok(ms < 4000, ms + " ms");
+  next.push = ""; r = await tick(); assert.deepEqual([r.sent, r.again, isSent("late.1")], [1, 0, true]); assert.equal((await tick()).due, 0);
+  const got = await call(PUSH, { action: "pull", endpoint: `http://127.0.0.1:${FAKE}/wake/p1` }); assert.deepEqual(got.items.map((x) => x.title), ["Laundry"], "shown once");
+});
+test("trouble: it isn't tried for ever, and hours late is dropped", async () => {
+  wiped(); phone("p1"); next.push = "down"; due("old.1", "a", "16 minutes"); due("old.2", "b", "4 hours"); const r = await tick(); assert.equal(r.again, 0); assert.ok(isSent("old.1") && isSent("old.2")); assert.equal(seen.wakes.length, 1);
+});
+test("trouble: a reminder being sent when the server stopped is picked up again", async () => {
+  wiped(); phone("p1"); due("cut.1"); sql("update public.nudges set claimed_at = now()"); assert.equal((await tick()).due, 0, "someone else has it"); sql("update public.nudges set claimed_at = now() - interval '3 minutes'"); assert.equal((await tick()).sent, 1);
+});
+test("trouble: one phone that hangs doesn't hold up thirty reminders", async () => {
+  wiped(); phone("hang-1"); phone("p2"); for (let i = 0; i < 30; i++) due("many." + i, "t" + i); const [r, ms] = await timed(tick()); assert.equal(r.sent, 30); assert.ok(ms < 9000, ms + " ms");
+});
+test("trouble: half an emoji in one reminder doesn't lose the whole plan", async () => {
+  wiped(); const at = new Date(Date.now() + 3600000).toISOString(), r = await call(PUSH, { action: "plan", items: [{ id: "e.1", at, title: "Party \ud83c", body: "x".repeat(299) + "\ud83c\udf89" }, { id: "e.2", at, title: "Dentist" }] }, "tok-a"); assert.deepEqual([r.ok, r.saved], [true, 2]); assert.equal(sql("select string_agg(title, ',' order by id) from public.nudges"), "Party ,Dentist");
+});
+test("health: says whether reminders are running, and nothing else", async () => {
+  await tick(); const h = await call(PUSH, { action: "health" }); assert.deepEqual(Object.keys(h).sort(), ["database", "minutes_since_reminders_ran", "ok", "status"]); assert.deepEqual([h.status, h.ok, h.minutes_since_reminders_ran], [200, true, 0]);
 });

@@ -113,6 +113,16 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - Fonts are Shantell Sans and Caveat Brush, both under the SIL Open Font License (`fonts/LICENSE.txt`).
   Sunset and moon phase come from SunCalc, worked out on the phone.
 
+## When something around it breaks
+
+- **The site.** `sw.js` keeps the last version that opened. It waits 4 seconds for a newer one, then opens the kept one. A new release only replaces it once the app has said it started (`up()` in `src/main.js`), so a release that crashes is swapped for the last good one by itself. The small script above the app in `src/index.template.html` does the swap, and says what's wrong in plain words if there's nothing to go back to.
+- **The connection.** Every request has a limit (`limit()` in `src/cloud.js`). After a miss, syncing tries again in 2 to 4 seconds, then waits longer each time, up to about a minute. Only the sign-in server saying no signs a phone out.
+- **One bad row.** The server takes a batch or none of it, so `send()` in `src/sync.js` halves a refused batch until only the bad row is left out. It stays on the phone, and the app says which thing it is.
+- **The functions.** `within()` ends a stuck request, and `oops()` writes one line to the log with a `ref`. If sign-in can't be asked, that's a 503, never "Sign in again". Claude gets 110 seconds and two more tries when it's busy. No answer isn't counted against the day.
+- **Reminders.** A reminder is claimed, sent, and only then marked sent. If no phone could be reached it's tried again for 15 minutes. If the function is stopped partway, the next run picks it up after 2 minutes.
+- **Database changes.** Start with `set lock_timeout = '5s'`. Add columns and tables first, and take old ones away in a later release. Add rules as `not valid`, and validate them in the next file.
+- **Watching.** `.github/workflows/watch.yml` opens the site and asks the push function for `{"action":"health"}` every half hour. GitHub emails when it fails.
+
 ## The journal's lock
 
 Journal pages are encrypted on the phone before they're saved or synced (AES-GCM, with a key stretched from the
@@ -144,6 +154,7 @@ That runs:
   phones' push service (`tests/fn/run.sh`)
 - the whole app in a browser sized like the iPhone Duo, against a stand-in server (`tests/e2e.py`,
   `tests/e2e2.py` and `tests/e2e3.py`, which need Python with Playwright). Add `shots` to save pictures to `tests/shots/`.
+- outages: the site down, a weak signal, a release that doesn't start, rows the server refuses (`tests/steady.py`)
 
 The browser test covers the Duo closed, closed and sideways, open upright, open sideways, Split View and in a Safari tab. It checks that
 nothing tappable sits in the clock pill's corner or in the top band, that nothing is centered on the fold, and that

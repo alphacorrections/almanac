@@ -15,14 +15,22 @@ export function shutOut(user: User): { ok: false; error: string; setup?: true } 
   return null;
 }
 
+/* Asks Claude. signal is how long to wait, and it's always given. Busy or briefly broken is tried twice more, after about half a
+   second and then about a second and a half. The odd lengths keep people from all coming back at the same moment. */
 // deno-lint-ignore no-explicit-any
-export async function claude(body: any, effort: string, signal?: AbortSignal): Promise<Response> {
-  return await fetch(API, {
-    method: "POST", signal,
-    headers: { "x-api-key": Deno.env.get("ANTHROPIC_API_KEY")!, "anthropic-version": "2026-10-21", "content-type": "application/json" },
-    body: JSON.stringify(effort ? { ...body, output_config: { effort } } : body),
-  });
+export async function claude(body: any, effort: string, signal: AbortSignal): Promise<Response> {
+  for (let i = 0; ; i++) {
+    const r = await fetch(API, {
+      method: "POST", signal,
+      headers: { "x-api-key": Deno.env.get("ANTHROPIC_API_KEY")!, "anthropic-version": "2026-10-21", "content-type": "application/json" },
+      body: JSON.stringify(effort ? { ...body, output_config: { effort } } : body),
+    });
+    if (i >= 2 || ![500, 502, 503, 529].includes(r.status)) return r;
+    await r.body?.cancel(); await new Promise((yes) => setTimeout(yes, (i ? 2000 : 700) * (0.5 + Math.random() / 2)));
+  }
 }
+/* What to say when Claude couldn't be reached or took too long. */
+export const noAnswer = (late: boolean) => late ? "That took too long, so I stopped. Try again, or ask for a bit less at once." : "I can’t reach Claude right now. Try again in a minute.";
 
 /* Counts one use against the person's day and the whole app's. A drawing and a message each count as one. */
 export async function count(user: User, tz: string): Promise<{ left: number; error?: string; undo: () => Promise<void> }> {

@@ -23,6 +23,7 @@ $$;
 -- Stand-ins for the job scheduler, outgoing web calls and the secret vault, which the push migration uses.
 create schema if not exists cron;
 create table if not exists cron.job (jobid bigserial primary key, jobname text unique, schedule text, command text);
+create table if not exists cron.job_run_details (runid bigserial primary key, jobid bigint, command text, status text, start_time timestamptz, end_time timestamptz);
 create or replace function cron.schedule(name text, sched text, cmd text) returns bigint language sql as $$
   insert into cron.job (jobname, schedule, command) values (name, sched, cmd)
   on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command returning jobid $$;

@@ -27,6 +27,18 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript><p style="padding:24px">Almanac needs JavaScript turned on.</p></noscript>
 <script>
+// If the app stops before it has opened, it's opened once more by itself: the service worker then hands back the last version that
+// worked. If that doesn't help either, this says so in plain words. main.js takes this away once the app is up.
+window.almanacDown = function () {
+  if (window.almanacUp) return; var seen = 0; try { seen = +sessionStorage.getItem("almanac.again") || 0; sessionStorage.setItem("almanac.again", seen + 1); } catch (e) { seen = 1; }
+  if (!seen && navigator.serviceWorker && navigator.serviceWorker.controller) return location.reload();
+  document.getElementById("app").innerHTML = '<div style="padding:120px 28px 28px;font:18px/1.5 system-ui"><p><b>Almanac didn’t open.</b></p><p>Everything you’ve written is still on this phone. Check your connection and try again.</p><p><button id="again" style="font:inherit;padding:12px 20px;border-radius:14px;border:2px solid currentColor;background:none">Try again</button></p></div>';
+  document.getElementById("again").addEventListener("click", function () { try { sessionStorage.removeItem("almanac.again"); } catch (e) {} location.reload(); });
+};
+window.addEventListener("error", function (e) { if (e.error) window.almanacDown(); });
+window.almanacWait = setTimeout(window.almanacDown, 12000);
+</script>
+<script>
 /*__JS__*/
 </script>
 </body>

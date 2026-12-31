@@ -10,7 +10,7 @@ import { STAMP_SETS, isStamp, stamp, stampName } from "../stamps.js";
 import { ic, paige as face } from "../icons.js";
 import { THEMES, sun } from "../theme.js";
 import { CLOUD } from "../cloud.js";
-import { sync, waiting } from "../sync.js";
+import { stuck, sync, waiting } from "../sync.js";
 import { S, bubble, btn, chip, esc, field, money, rich, round, seg } from "../ui.js";
 import { describe } from "../paige.js";
 import { LEADS, remindOf } from "../nudges.js";
@@ -299,7 +299,7 @@ export const SHEETS = {
   settings(x) {
     const p = prefs(), s = sun(), hm = (d) => fmtTime(d.getHours() * 60 + d.getMinutes()), n = waiting(), signed = CLOUD.on();
     const note = { off: "Your day theme stays on all night.", sunset: `Turns starry at sunset, about ${hm(s.sunset)} today, and back at sunrise. It changes when you open the app.`, always: "Starry all day. Your day theme is kept for later." }[p.night];
-    const state = { ok: n ? `${n} waiting to sync.` : "Everything is synced.", busy: "Syncing…", wait: `Can’t reach the server right now. ${n ? `${n} ${n === 1 ? "change is" : "changes are"} waiting, safe on this phone.` : ""}`, off: "", lost: "" }[sync.state];
+    const state = { ok: stuck().length ? `${stuck().length === 1 ? "One thing is" : `${stuck().length} things are`} too big to sync. The rest is synced.` : n ? `${n} waiting to sync.` : "Everything is synced.", busy: "Syncing…", wait: `Can’t reach the server right now. ${n ? `${n} ${n === 1 ? "change is" : "changes are"} waiting, safe on this phone.` : ""}`, off: "", lost: "" }[sync.state];
     const acct = signed ? `<p>Signed in as <b>${esc(CLOUD.s.email)}</b></p><p class="sub">${state}</p><div class="btns">${btn("sync", "Sync now", "line")}${btn("signout", "Sign out", "quiet")}</div>`
       : x.code ? `<form data-form="code" class="stack"><p>Enter the code sent to <b>${esc(x.email)}</b>.</p>${field("f-code", "Code", '<input id="f-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required>')}<div class="btns"><button class="btn"${x.busy ? " disabled" : ""}>Sign in</button>${btn("other-email", "Use another email", "quiet")}</div></form>`
       : `<form data-form="email" class="stack"><p>Sign in to keep a private copy online and use Almanac on more than one device. There’s no password. You get a code by email.</p>${field("f-email", "Email", `<input id="f-email" name="email" type="email" autocomplete="email" value="${esc(x.email || (CLOUD.s && CLOUD.s.email) || "")}" required>`)}<div class="btns"><button class="btn"${x.busy ? " disabled" : ""}>Send me a code</button></div></form>`;

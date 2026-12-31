@@ -3,13 +3,14 @@
 // lists, ideas and savings jars. Journal pages are locked on the phone and are never sent here.
 // The API key lives only on the server, as the function secret ANTHROPIC_API_KEY.
 // Each person has a daily cap, and so does the whole app, so the key can't be run up without limit.
-import { claude, count, shutOut, whyNot } from "../_shared/ai.ts";
-import { cors, json, userOf, zone } from "../_shared/util.ts";
+import { claude, count, noAnswer, shutOut, whyNot } from "../_shared/ai.ts";
+import { cors, cut, json, oops, userOf, within, zone } from "../_shared/util.ts";
 
 const MODEL = Deno.env.get("PAIGE_MODEL") || "claude-opus-5-6";
 // Claude thinks before answering, and that thinking counts toward max_tokens. Leave room for both.
 const MAX_TOKENS = +(Deno.env.get("PAIGE_MAX_TOKENS") || 6000);
 const EFFORT = Deno.env.get("PAIGE_EFFORT") || "medium";
+const WAIT = +(Deno.env.get("PAIGE_WAIT_MS") || 110000);   // the server stops everything at 150 seconds, so this ends first and can still say so
 
 const SYSTEM = `You are pAIge, the helper inside Almanac, a planner and journal app. You are talking with the person whose planner is in the DATA block below. Where they are, it is {NOW} ({TZ}).
 
@@ -47,7 +48,22 @@ function nowIn(tz: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date());
 }
 
-Deno.serve(async (req) => {
+/* Sends a space every ten seconds until the answer is ready. An iPhone hangs up on anything that's silent for a minute, and a
+   space in front of JSON changes nothing. */
+function drip(work: (gone: AbortSignal) => Promise<unknown>): Response {
+  const enc = new TextEncoder(), left = new AbortController(); let t = 0;
+  return new Response(new ReadableStream({
+    async start(ctl) {
+      const say = (s: string) => { try { ctl.enqueue(enc.encode(s)); } catch { /* they left */ } };
+      say(" "); t = setInterval(() => say(" "), 10000);
+      let o; try { o = await work(left.signal); } catch (e) { o = await oops("paige", e).json(); }
+      clearInterval(t); say(JSON.stringify(o)); try { ctl.close(); } catch { /* they left */ }
+    },
+    cancel() { clearInterval(t); left.abort(); },   // they closed the app: stop paying for the rest
+  }), { headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store, no-transform" } });
+}
+
+Deno.serve(within("paige", WAIT + 20000, async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const user = await userOf(req);
@@ -57,36 +73,45 @@ Deno.serve(async (req) => {
     // deno-lint-ignore no-explicit-any
     const msgs = (Array.isArray(p.messages) ? p.messages : []).filter((m: any) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim()).slice(-12)
       // deno-lint-ignore no-explicit-any
-      .map((m: any) => ({ role: m.role, content: m.content.slice(0, 4000) }));
+      .map((m: any) => ({ role: m.role, content: cut(m.content, 4000) }));
     while (msgs.length && msgs[0].role !== "user") msgs.shift();
     if (!msgs.length || msgs[msgs.length - 1].role !== "user") return json({ ok: false, error: "Type something first." });
     // "<" is escaped so a to-do named "</DATA>" can't close the DATA block early
-    const data = JSON.stringify(p.context || {}).replace(/</g, "\\u003c").slice(0, 60000);
+    const data = cut(JSON.stringify(p.context || {}).replace(/</g, "\\u003c"), 60000);
 
     const tz = zone(p.tz), { left, error, undo } = await count(user, tz);
     if (error) return json({ ok: false, error, left: 0 });
 
     const body = { model: MODEL, max_tokens: MAX_TOKENS, system: SYSTEM.replace("{NOW}", nowIn(tz)).replace("{TZ}", tz) + "\n\n<DATA>\n" + data + "\n</DATA>", messages: msgs };
-    let r = await claude(body, EFFORT), j = await r.json().catch(() => ({}));
-    // a model set in PAIGE_MODEL that doesn't take the effort setting: drop it and try once more
-    if (r.status === 400 && /output_config|effort/i.test(String(j?.error?.message || ""))) { r = await claude(body, ""); j = await r.json().catch(() => ({})); }
-    if (!r.ok) {
-      await undo();
-      return json({ ok: false, error: whyNot(r.status, j), left: left + 1 });
-    }
-    let text = "";
-    // deno-lint-ignore no-explicit-any
-    (j.content || []).forEach((b: any) => { if (b.type === "text") text += b.text || ""; });
-    if (!text.trim()) {
-      await undo();
-      const why = j.stop_reason === "max_tokens" ? "I ran out of room before I finished. Try asking for less at once."
-        : j.stop_reason === "refusal" ? "I can’t help with that one. Try asking another way."
-        : "Nothing came back (" + (j.stop_reason || "unknown reason") + "). Try again.";
-      return json({ ok: false, error: why, left: left + 1 });
-    }
-    return json({ ok: true, text: text.trim(), left });
-  } catch (e) {
-    console.error("paige", e);
-    return json({ ok: false, error: "Something went wrong on the server. Try again." });
-  }
-});
+    const work = async (gone?: AbortSignal) => {
+      const time = AbortSignal.timeout(WAIT), signal = gone ? AbortSignal.any([time, gone]) : time;
+      // deno-lint-ignore no-explicit-any
+      let r: Response, j: any;
+      try {
+        r = await claude(body, EFFORT, signal); j = await r.json().catch(() => ({}));
+        // a model set in PAIGE_MODEL that doesn't take the effort setting: drop it and try once more
+        if (r.status === 400 && /output_config|effort/i.test(String(j?.error?.message || ""))) { r = await claude(body, "", signal); j = await r.json().catch(() => ({})); }
+        signal.throwIfAborted();
+      } catch (e) {   // no answer costs nothing from the day's messages, unless they left partway
+        if (!gone?.aborted) { console.error(JSON.stringify({ level: "error", fn: "paige", late: time.aborted, error: String(e).slice(0, 200) })); await undo(); }
+        return { ok: false, error: noAnswer(time.aborted), left: left + 1 };
+      }
+      if (!r.ok) {
+        await undo();
+        return { ok: false, error: whyNot(r.status, j), left: left + 1 };
+      }
+      let text = "";
+      // deno-lint-ignore no-explicit-any
+      (j.content || []).forEach((b: any) => { if (b.type === "text") text += b.text || ""; });
+      if (!text.trim()) {
+        await undo();
+        const why = j.stop_reason === "max_tokens" ? "I ran out of room before I finished. Try asking for less at once."
+          : j.stop_reason === "refusal" ? "I can’t help with that one. Try asking another way."
+          : "Nothing came back (" + (j.stop_reason || "unknown reason") + "). Try again.";
+        return { ok: false, error: why, left: left + 1 };
+      }
+      return { ok: true, text: text.trim(), left };
+    };
+    return p.live ? drip(work) : json(await work());
+  } catch (e) { return oops("paige", e); }
+}));

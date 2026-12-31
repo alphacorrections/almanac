@@ -2,7 +2,7 @@
 //   signed in:  {action:"new", tz} -> the key, shown once   {action:"off"}   {action:"status"}
 //   Shortcut:   {key, start, end, value} -> { ok, says }
 // The key can only fill in the Sleep tracker. It can't read anything.
-import { cors, dayIn, db, json, userOf, zone } from "../_shared/util.ts";
+import { cors, dayIn, db, json, oops, userOf, within, zone } from "../_shared/util.ts";
 import { lastNight } from "../_shared/night.ts";
 
 const ABC = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // no I, L, O or U, so it's hard to misread
@@ -12,7 +12,7 @@ async function hash(key: string): Promise<string> {
   return Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-Deno.serve(async (req) => {
+Deno.serve(within("sleep", 25000, async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const b = await req.json().catch(() => ({})), sql = db();
@@ -43,8 +43,5 @@ Deno.serve(async (req) => {
     if (b.action === "off") { await sql`delete from public.watch_keys where user_id = ${user.id}`; return json({ ok: true, on: false }); }
     if (b.action === "status") { const r = await sql`select used_at, said from public.watch_keys where user_id = ${user.id}`; return json({ ok: true, on: r.length > 0, used: (r[0] && r[0].used_at) || null, said: (r[0] && r[0].said) || "" }); }
     return json({ ok: false, error: "Unknown request." });
-  } catch (e) {
-    console.error("sleep", e);
-    return json({ ok: false, error: "Something went wrong on the server. Try again.", says: "Something went wrong on the server. Try again." });
-  }
-});
+  } catch (e) { return oops("sleep", e); }
+}));

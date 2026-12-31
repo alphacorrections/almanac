@@ -32,12 +32,14 @@ export async function readBlob(key, id, page) {
 }
 /** Sends the photos the server doesn't have yet, one piece at a time. */
 export async function pushBlobs() {
-  for (const n of await notes()) {
-    if (n.sent || n.dead) continue;
-    const row = await idb("blobs", "readonly", (s) => s.get(n.id)); if (!row) continue;
-    for (let i = 0; i < n.parts; i++) await up([{ id: `b.${n.id}.${i}`, kind: "blob", data: { n: i, of: n.parts, ...(i ? {} : { i: b64(row.iv) }), c: b64(row.data.subarray(i * PART, (i + 1) * PART)) }, deleted: false, edited_at: new Date(n.at).toISOString() }]);
-    await note({ ...n, sent: true });
-  }
+  let late = null; for (const n of await notes()) try { await sendBlob(n); } catch (e) { if (!e.status || e.status >= 500 || e.status === 401) throw e; late = e; }   // one photo that won't go doesn't hold up the others
+  if (late) throw late;
+}
+async function sendBlob(n) {
+  if (n.sent || n.dead) return;
+  const row = await idb("blobs", "readonly", (s) => s.get(n.id)); if (!row) return;
+  for (let i = 0; i < n.parts; i++) await up([{ id: `b.${n.id}.${i}`, kind: "blob", data: { n: i, of: n.parts, ...(i ? {} : { i: b64(row.iv) }), c: b64(row.data.subarray(i * PART, (i + 1) * PART)) }, deleted: false, edited_at: new Date(n.at).toISOString() }]);
+  await note({ ...n, sent: true });
 }
 /** After a page is saved or read: photos it no longer shows are marked to go, and ones it shows again are kept. */
 export async function tidy(page, keep) {

@@ -1,0 +1,25 @@
+name: Watch
+
+# Looks at Almanac every half hour, the way a phone would. GitHub emails about a run that fails.
+# In a public repository GitHub turns schedules off after 60 days without a change, and emails first.
+on:
+  schedule:
+    - cron: "11,41 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SITE: https://alphacorrections.github.io/almanac
+      SERVER: https://carftlszmgdytcpmyguh.supabase.co
+      ASK: curl --silent --show-error --fail-with-body --max-time 15 --retry 3 --retry-delay 20 --retry-all-errors
+    steps:
+      - name: The app opens
+        run: $ASK "$SITE/" -o page.html && grep -q "almanacDown" page.html && $ASK "$SITE/version.json"
+      - name: The server answers, and reminders ran in the last five minutes
+        if: always()
+        run: $ASK -X POST "$SERVER/functions/v1/push" -H "Content-Type: application/json" -d '{"action":"health"}'

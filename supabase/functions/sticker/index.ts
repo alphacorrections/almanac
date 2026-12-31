@@ -3,13 +3,14 @@
 // What's sent here is the description they typed, and the sticker itself when they ask to change it. Nothing else from the
 // journal ever is: the pages are locked on the phone. The description isn't kept.
 // It uses the same key, the same daily limits and the same on/off list as pAIge.
-import { claude, count, shutOut, whyNot } from "../_shared/ai.ts";
-import { cors, json, userOf, zone } from "../_shared/util.ts";
+import { claude, count, noAnswer, shutOut, whyNot } from "../_shared/ai.ts";
+import { cors, cut, json, oops, userOf, within, zone } from "../_shared/util.ts";
 
 const MODEL = Deno.env.get("STICKER_MODEL") || Deno.env.get("PAIGE_MODEL") || "claude-opus-5-6";
 const EFFORT = Deno.env.get("STICKER_EFFORT") || "low";
 const MAX_TOKENS = +(Deno.env.get("STICKER_MAX_TOKENS") || 9000);
 const MOST = 60;   // shapes in one sticker
+const QUIET = +(Deno.env.get("STICKER_QUIET_MS") || 45000), LONGEST = +(Deno.env.get("STICKER_WAIT_MS") || 130000);   // how long Claude may go silent, and how long a whole drawing may take
 
 const SYSTEM = `You draw stickers for Almanac, a scrapbook journal. Someone describes what they want, and you draw it out of flat shapes, like one from a hand-drawn sticker sheet: cute, chunky, warm, clear at the size of a thumbnail.
 
@@ -88,13 +89,13 @@ function objects(text: string, take: (o: Record<string, unknown>) => void): stri
   return from < 0 ? "" : text.slice(Math.max(rest, from));
 }
 
-Deno.serve(async (req) => {
+Deno.serve(within("sticker", 60000, async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const user = await userOf(req);
     if (!user) return json({ ok: false, error: "Sign in again." }, 401);
     const no = shutOut(user); if (no) return json(no);
-    const p = await req.json().catch(() => ({})), want = String(p.want || "").trim().slice(0, 400);
+    const p = await req.json().catch(() => ({})), want = cut(String(p.want || "").trim(), 400);
     if (!want) return json({ ok: false, error: "Tell me what to draw first." });
     const lines = (Array.isArray(p.was) ? p.was : []).slice(0, MOST + 1).map((x: unknown) => JSON.stringify(x)).join("\n").slice(0, 24000);
     const { left, error, undo } = await count(user, zone(p.tz));
@@ -102,13 +103,22 @@ Deno.serve(async (req) => {
 
     const stop = new AbortController(), content = lines ? `CURRENT:\n${lines}\n\nThe change to make: ${want}` : want;
     const body = { model: MODEL, max_tokens: MAX_TOKENS, stream: true, system: SYSTEM, messages: [{ role: "user", content }] };
-    let r = await claude(body, EFFORT, stop.signal);
-    if (r.status === 400) {   // a model that doesn't take the effort setting: drop it and try once more
-      const j = await r.json().catch(() => ({}));
-      if (!/output_config|effort/i.test(String(j?.error?.message || ""))) { await undo(); return json({ ok: false, error: whyNot(400, j), left: left + 1 }); }
-      r = await claude(body, "", stop.signal);
-    }
-    if (!r.ok || !r.body) { const j = await r.json().catch(() => ({})); await undo(); return json({ ok: false, error: whyNot(r.status, j), left: left + 1 }); }
+    let late = false, quiet = 0; const tooLate = () => { late = true; stop.abort(); }, heard = (ms = QUIET) => { clearTimeout(quiet); quiet = setTimeout(tooLate, ms); };
+    const whole = setTimeout(tooLate, LONGEST), done = () => { clearTimeout(quiet); clearTimeout(whole); };
+    // deno-lint-ignore no-explicit-any
+    const nope = async (status: number, j: any) => { done(); await undo(); return json({ ok: false, error: status ? whyNot(status, j) : noAnswer(late), left: left + 1 }); };
+    let r: Response;
+    try {
+      heard(Math.min(QUIET, 30000));
+      r = await claude(body, EFFORT, stop.signal);
+      if (r.status === 400) {   // a model that doesn't take the effort setting: drop it and try once more
+        const j = await r.json().catch(() => ({}));
+        if (!/output_config|effort/i.test(String(j?.error?.message || ""))) return await nope(400, j);
+        r = await claude(body, "", stop.signal);
+      }
+      if (!r.ok || !r.body) return await nope(r.status, await r.json().catch(() => ({})));
+      heard();
+    } catch (e) { console.error(JSON.stringify({ level: "error", fn: "sticker", late, error: String(e).slice(0, 200) })); return await nope(0, null); }
 
     const enc = new TextEncoder(), from = r.body.pipeThrough(new TextDecoderStream()).getReader();
     let gone = false;
@@ -121,10 +131,11 @@ Deno.serve(async (req) => {
           else if (o.size) { if (!head) { head = true; say(o); } }
           else if (shapes < MOST && (o.p || o.c || o.e || o.r || o.t)) { shapes++; say(o); }
         };
+        const beat = setInterval(() => { if (!gone) try { ctl.enqueue(enc.encode("\n")); } catch { gone = true; } }, 10000);   // so the phone knows it's still being drawn
         say({ start: true, pad: " ".repeat(600) });   // goes out at once. iPhones can hold back an answer until there's about this much of it
         try {
           while (true) {
-            const { done, value } = await from.read(); if (done) break;
+            const { done: end, value } = await from.read(); if (end) break; heard();
             wire += value; const rows = wire.split("\n"); wire = rows.pop() || "";
             for (const row of rows) {
               if (!row.startsWith("data:")) continue; let e; try { e = JSON.parse(row.slice(5)); } catch { continue; }
@@ -133,7 +144,8 @@ Deno.serve(async (req) => {
               else if (e.type === "error") bad = whyNot(0, e);
             }
           }
-        } catch (e) { if (!gone) { console.error("sticker", e); bad = "The drawing stopped partway. Try again."; } }
+        } catch (e) { if (!gone) { console.error(JSON.stringify({ level: "error", fn: "sticker", late, error: String(e).slice(0, 200) })); bad = late ? noAnswer(true) : "The drawing stopped partway. Try again."; } }
+        clearInterval(beat); done();
         if (refused) say({ end: true, left, error: refused });
         else if (!shapes) {
           await undo();
@@ -141,11 +153,8 @@ Deno.serve(async (req) => {
         } else say({ end: true, left, ...(bad || why === "max_tokens" ? { cut: true } : {}) });
         if (!gone) try { ctl.close(); } catch { /* they left */ }
       },
-      cancel() { gone = true; stop.abort(); from.cancel().catch(() => {}); },   // they closed it: stop paying for the rest
+      cancel() { gone = true; done(); stop.abort(); from.cancel().catch(() => {}); },   // they closed it: stop paying for the rest
     });
     return new Response(out, { headers: { ...cors, "Content-Type": "application/x-ndjson", "Cache-Control": "no-store, no-transform", "X-Content-Type-Options": "nosniff" } });
-  } catch (e) {
-    console.error("sticker", e);
-    return json({ ok: false, error: "Something went wrong on the server. Try again." });
-  }
-});
+  } catch (e) { return oops("sticker", e); }
+}));

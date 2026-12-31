@@ -4,12 +4,12 @@
 //   {action:"answer", owner, id, yes}       -> says yes or no to an invitation
 // Only the fields in clean() below are ever kept, so notes, steps, ticks and the rest of a planner can't come along even
 // if an app sent them. A guest only ever gets back events they were invited to.
-import { cors, db, json, userOf } from "../_shared/util.ts";
+import { cors, cut, db, json, oops, userOf, within } from "../_shared/util.ts";
 
 const DAY = /^\d{4}-\d\d-\d\d$/, ID = /^[A-Za-z0-9-]{8,36}$/, WORD = /^[a-z]{1,20}$/;
 const REPEATS = new Set(["", "daily", "weekdays", "weekly", "biweekly", "monthly", "yearly"]);
 const MAX_GUESTS = 12, FINDS = 40, ASKS = 60, MOST = 200;
-const str = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+const str = (v: unknown, max: number) => cut(String(v ?? "").replace(/\s+/g, " ").trim(), max);
 const int = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : null);
 const okDay = (s: unknown) => typeof s === "string" && DAY.test(s) && !isNaN(Date.parse(s + "T12:00:00Z")) && new Date(s + "T12:00:00Z").toISOString().slice(0, 10) === s;
 
@@ -28,7 +28,7 @@ const moved = (a: Data, b: Data) => a.date !== b.date || a.time !== b.time || a.
 const clock = (m: number) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")} ${m < 720 ? "AM" : "PM"}`;
 const says = (d: Data) => new Date(d.date + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" }) + (d.time == null ? "" : ` at ${clock(d.time)}`);
 
-Deno.serve(async (req) => {
+Deno.serve(within("share", 25000, async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     const user = await userOf(req);
@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
     };
     /* A push, handed to the reminders job. It goes out within a minute, to the devices where they've turned reminders on. */
     const tell = (uid: string, title: string, body: string, tag: string) =>
-      sql`insert into public.nudges (user_id, id, at, title, body, tag, url) values (${uid}, ${"inv." + crypto.randomUUID()}, now(), ${title.slice(0, 120)}, ${body.slice(0, 300)}, ${tag.slice(0, 60)}, 'today')`;
+      sql`insert into public.nudges (user_id, id, at, title, body, tag, url) values (${uid}, ${"inv." + crypto.randomUUID()}, now(), ${cut(title, 120)}, ${cut(body, 300)}, ${cut(tag, 60)}, 'today')`;
 
     /* Everything I'm part of: what I've shared with who's coming, and what I've been invited to. */
     const mine = async () => {
@@ -133,8 +133,5 @@ Deno.serve(async (req) => {
       return json(await mine());
     }
     return json({ ok: false, error: "Unknown request." });
-  } catch (e) {
-    console.error("share", e);
-    return json({ ok: false, error: "Something went wrong on the server. Try again." });
-  }
-});
+  } catch (e) { return oops("share", e); }
+}));

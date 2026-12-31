@@ -1,6 +1,6 @@
 name: Deploy Supabase
 
-# Runs when anything under supabase/ changes on main, or by hand from the Actions tab.
+# Runs when anything under supabase/ changes on main, or by hand from the Actions tab. The tests have to pass first.
 # Needs three repository secrets: SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_ID, SUPABASE_DB_PASSWORD.
 on:
   push:
@@ -11,8 +11,12 @@ on:
 concurrency: supabase-deploy
 
 jobs:
+  check:
+    uses: ./.github/workflows/check.yml
   deploy:
+    needs: check
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}

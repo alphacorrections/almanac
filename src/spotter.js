@@ -40,7 +40,7 @@ export function pullSpotter(force) {
   return (SPOT.busy = (async () => {
     const pic = () => JSON.stringify(ui.spot ? [ui.spot.workouts, ui.spot.nights] : []), was = pic();
     try {
-      const j = await (await fetch(__SPOTTER__ + "/functions/v1/almanac", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }) })).json();
+      const j = await (await fetch(__SPOTTER__ + "/functions/v1/almanac", { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(20000), body: JSON.stringify({ code, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }) })).json();
       if (prefs().spotter !== code) return false;
       if (j.ok) { SPOT.err = ""; ui.spot = { at: Date.now(), workouts: j.workouts, nights: j.nights }; }
       else { SPOT.err = j.error || "Spotter couldn’t answer. Try again."; if (j.gone) ui.spot = { at: Date.now(), workouts: [], nights: [] }; }
