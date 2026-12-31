@@ -4,7 +4,7 @@
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2e
-from e2e import audit, close, ok, quick, save, see, sign_in, snap, synced, tab, text, toast, uid_of
+from e2e import audit, close, index, ok, quick, todays, save, see, sign_in, snap, synced, tab, text, toast, uid_of
 from kit import DAY, NIGHT, phone, run
 
 ME = "nanda@example.com"
@@ -225,7 +225,7 @@ def unlock(p):
     tab(p, "journal")
     p.fill("#pw", PASS)
     p.click("form[data-form=unlock] .btn")
-    p.wait_for_selector(".diary", timeout=15000)
+    index(p)
 
 
 def photo_file(w=2400, h=1800):
@@ -241,8 +241,7 @@ def photo_file(w=2400, h=1800):
 
 
 def tap(p, sel):
-    """A tap on something on the scrapbook page, in the middle of the screen so the tab bar isn't over it."""
-    p.eval_on_selector(sel, "(e) => e.scrollIntoView({ block: 'center' })")
+    """A tap on something on the free page."""
     x, y, _, _ = p.eval_on_selector(sel, BOX)
     p.mouse.click(x, y)
 
@@ -260,15 +259,15 @@ def scrap(b, store):
     p = start(b, email=you)
     me = uid_of(you)
     make_journal(p)
-    p.click("[data-act=jr-today]")
+    todays(p)
     p.fill("textarea.write", "Beach day with Kev")
-    ok(not p.query_selector(".scrap") and p.query_selector("[data-act=scrap-add]") is not None, "a page starts as plain writing, with a button to make it a scrapbook page")
-    p.click("[data-act=scrap-add]")
-    ok(see(p, ".spage .hint", "Add a photo") and not p.query_selector("[data-act=scrap-add]"), "one tap adds the scrapbook page")
+    ok(not p.query_selector("#spage") and p.query_selector("[data-act=jr-over]") is not None, "a page starts with writing, and turns over to a free page")
+    p.click("[data-act=jr-over]")
+    ok(see(p, ".spage .hint", "This page is all yours"), "which starts empty")
     audit(p, "closed Duo, empty scrapbook page")
 
     p.click("[data-act=scrap-tool][data-v=sticker]")
-    ok(len(p.query_selector_all(".stickers button")) == 12 and p.locator("[data-act=stick-set]").count() == 12, "the sticker sheets open on the favorites")
+    ok(len(p.query_selector_all(".stickers button")) == 12 and p.locator("[data-act=stick-set]").count() == 17, "the sticker library opens on the favorites")
     audit(p, "closed Duo, sticker sheet")
     snap(p, "80-stickers")
     p.click(".stickers [data-s=heart]")
@@ -278,7 +277,6 @@ def scrap(b, store):
     p.click('[data-act=el-turn][data-n="15"]')
     b2 = piece(p, ".el.k-sticker")
     ok(b2["width"] > a["width"] * 1.15 and abs(b2["turn"] - a["turn"] - 15) < 0.01, "Bigger and Turn right change it", f"{a} -> {b2}")
-    p.eval_on_selector(".el.k-sticker", "(e) => e.scrollIntoView({ block: 'center' })")
     cx, cy, _, _ = p.eval_on_selector(".el.k-sticker", BOX)
     p.mouse.move(cx, cy)
     p.mouse.down()
@@ -297,26 +295,23 @@ def scrap(b, store):
     p.click("[data-act=scrap-tool][data-v=tape]")
     p.click("[data-act=el-color][data-v=mint]")
     ok(p.query_selector(".el.k-tape.sel") is not None and "--mint" in p.get_attribute(".el.k-tape i", "style"), "tape goes on, and takes a color")
-    p.click("[data-act=scrap-tool][data-v=words]")
-    p.fill("#f-t", "best day <3")
-    audit(p, "closed Duo, words sheet")
-    p.click(".sheet form .btn")
-    ok(text(p, ".el.k-text") == "best day <3" and p.query_selector(".el.k-text.sel") is not None, "words go on as typed")
+    p.click("[data-act=scrap-tool][data-v=text]")
+    p.keyboard.type("best day <3")
     p.click("[data-act=el-words]")
-    p.fill("#f-t", "best day ever")
-    p.click('.sheet [data-k=f][data-v=hand]')
-    p.click(".sheet form .btn")
-    ok(text(p, ".el.k-text") == "best day ever" and p.query_selector(".el.k-text .hand") is not None, "and can be changed")
-    p.eval_on_selector("#spage", "(e) => e.scrollIntoView({ block: 'center' })")
+    ok(text(p, ".el.k-box") == "best day <3" and p.query_selector(".el.k-box.sel") is not None, "words go on as typed", text(p, ".el.k-box"))
+    tap(p, ".el.k-box")
+    p.keyboard.type(" ever")
+    p.click("[data-act=el-words]")
+    ok(text(p, ".el.k-box") == "best day <3 ever", "and can be added to", text(p, ".el.k-box"))
     sx, sy, sw, sh = p.eval_on_selector("#spage", BOX)
     p.mouse.click(sx - sw / 2 + 12, sy - sh / 2 + 12)
     ok(p.query_selector("#spage") is not None and not p.query_selector(".el.sel") and not p.query_selector(".selbar"), "tapping the empty page lets go of it")
-    tap(p, ".el.k-text")
-    ok(p.query_selector(".el.k-text.sel") is not None, "tapping a thing picks it")
+    tap(p, ".el.k-box")
+    ok(p.query_selector(".el.k-box.sel") is not None, "tapping a thing picks it")
     p.click("[data-act=el-del]")
-    ok(toast(p, "Taken off the page") and not p.query_selector(".el.k-text"), "it can be taken off the page")
+    ok(toast(p, "Taken off the page") and not p.query_selector(".el.k-box"), "it can be taken off the page")
     p.click("#toast [data-act=undo]")
-    ok(text(p, ".el.k-text") == "best day ever", "and Undo puts it back")
+    ok(text(p, ".el.k-box") == "best day <3 ever", "and Undo puts it back")
     p.focus(".el.k-tape")
     p.keyboard.press("Enter")
     t0 = piece(p, ".el.k-tape")
@@ -328,7 +323,6 @@ def scrap(b, store):
     p.click("[data-act=scrap-tool][data-v=draw]")
     p.click("[data-act=ink-color][data-v=pink]")
     p.click('[data-act=ink-size][data-v="18"]')
-    p.eval_on_selector("#spage", "(e) => e.scrollIntoView({ block: 'center' })")
     sx, sy, sw, sh = p.eval_on_selector("#spage", BOX)
     for dy in (0, 40):
         p.mouse.move(sx - 120, sy + 80 + dy)
@@ -350,7 +344,6 @@ def scrap(b, store):
     ok(saved(p), "the page saves itself")
     audit(p, "closed Duo, scrapbook page")
     snap(p, "81-scrapbook")
-    close_page = p.query_selector("[data-act=jr-close]")
 
     # what the server holds
     tab(p, "today")
@@ -364,23 +357,24 @@ def scrap(b, store):
     # a second device: the page, its photo and everything on it
     q = start(b, "open", email=you)
     unlock(q)
-    q.click(".diary [data-act=jr-open]")
+    q.click(".index [data-act=jr-open]")
     q.wait_for_function("() => { const i = document.querySelector('.k-photo img'); return i && i.complete && i.naturalWidth === 1280; }", timeout=15000)
-    there = q.evaluate("() => ['.k-sticker[aria-label=\"Heart sticker\"]', '.k-tape', '.k-text', '.inks g[data-key] path', '.k-photo img'].map((s) => !!document.querySelector(s))")
-    ok(all(there) and text(q, ".el.k-text") == "best day ever", "the other device shows the same page, photo and all", str(there))
+    there = q.evaluate("() => ['.k-sticker[aria-label=\"Heart sticker\"]', '.k-tape', '.k-box', '.inks g[data-key] path', '.k-photo img'].map((s) => !!document.querySelector(s))")
+    ok(all(there) and text(q, ".el.k-box") == "best day <3 ever", "the other device shows the same page, photo and all", str(there))
     same = q.eval_on_selector(".el.k-sticker", PIECE)
     ok(abs(same["width"] - e["width"]) < 0.01 and abs(same["left"] - e["left"]) < 0.01, "everything sits where it was put")
     ok(not q.query_selector(".selbar") and q.query_selector("[data-act=scrap-tool][data-v=sticker]") is not None, "nothing is picked until it's tapped")
     audit(q, "open Duo, scrapbook page")
     snap(q, "82-scrapbook-open", "open")
-    q.click(".top [data-act=jr-lock]")
+    q.click(".bhead [data-act=jr-lock]")
     ok(see(q, ".box", "Your journal is locked") and q.evaluate("document.querySelectorAll('img').length") == 0, "locking puts the photos away")
     q.context.close()
 
     # taking the photo off: Undo for a while, then it's gone from the server too
     tab(p, "journal")
-    if not p.query_selector(".leafpage"):
-        p.click(".diary [data-act=jr-open]")
+    index(p)
+    p.click(".index [data-act=jr-open]")
+    p.click("[data-act=jr-over]")
     tap(p, ".k-photo img")
     p.click("[data-act=el-del]")
     ok(not p.query_selector(".k-photo") and saved(p), "the photo comes off the page")
@@ -398,7 +392,9 @@ def scrap(b, store):
     for size in ("side", "fold-safari", "iphone"):
         r = start(b, size, email=you)
         unlock(r)
-        r.click(".diary [data-act=jr-open]")
+        r.click(".index [data-act=jr-open]")
+        if r.query_selector("[data-act=jr-over]"):
+            r.click("[data-act=jr-over]")
         r.wait_for_selector(".spage .k-sticker")
         tap(r, ".el.k-sticker")
         audit(r, f"scrapbook with a thing picked, {size}")
@@ -606,7 +602,7 @@ def flow(b, store):
     p.click("[data-act=reflect]")
     ok(see(p, "h1", "Journal"), "writing about it goes to the journal")
     make_journal(p)
-    ok(p.query_selector(".leafpage") is not None, "and opens today's page once the journal is ready", text(p, ".page")[:120])
+    ok(p.wait_for_selector(".leafpage") is not None, "and opens today's page once the journal is ready")
     p.fill(".write", "A full day, and I got through it.")
     p.wait_for_function("document.querySelector('#jr-state').textContent === 'Saved'")
     tab(p, "today")
@@ -620,7 +616,7 @@ def flow(b, store):
     ok(p.query_selector(".stop") is None, "a day that hasn't happened doesn't ask how it was")
     p.click('.day[data-day="2026-12-28"]')
     p.click(".stop .open")
-    ok(see(p, ".leafpage h2", "Monday, December 28"), "yesterday's stop opens yesterday's page")
+    ok(see(p, ".leafpage header", "Monday, December 28"), "yesterday's stop opens yesterday's page")
     p.context.close()
     for size in ("open", "side", "fold-safari", "iphone"):
         q = start(b, size, email=me)
@@ -811,8 +807,7 @@ def studio(b, store):
     """The brushes, the eraser, the sticker sheets, and the question that changes."""
     p = start(b, email="studio@example.com")
     make_journal(p)
-    p.click("[data-act=jr-today]")
-    p.wait_for_selector(".leafpage")
+    todays(p)
     q1, top = text(p, ".asked p"), text(p, ".good legend")
     ok(len(q1) > 10 and top.startswith("Three "), "a new page asks something of its own", f"{top} / {q1}")
     p.click("[data-act=jr-ask]")
@@ -825,20 +820,18 @@ def studio(b, store):
     raw = json.dumps([r["data"] for r in store.rows.get(uid_of("studio@example.com"), {}).values()]) if e2e.sync_now(p) else "no sync"
     ok("Lemon" not in raw and q2[:14] not in raw and raw != "no sync", "the question and the answer are locked with the page")
     tab(p, "journal")
-    p.click("[data-act=scrap-add]")
+    index(p)
+    p.click(".index button")
+    p.click("[data-act=jr-over]")
     p.click("[data-act=scrap-tool][data-v=draw]")
     names = p.eval_on_selector_all("[data-act=ink-brush]", "(a) => a.map((e) => e.dataset.v)")
     ok(len(names) == 18 and p.locator("[data-act=ink-color]").count() == 18 and p.locator("[data-act=ink-size]").count() == 4, "18 brushes, 18 colors, 4 sizes", f"{len(names)}")
     audit(p, "the pens")
-    p.locator("#spage").scroll_into_view_if_needed()
-    p.evaluate("document.querySelector('#spage').scrollIntoView({ block: 'start' }); scrollBy(0, 250)")
     colors = ["ink", "berry", "sky", "butter", "ocean", "tomato", "pink", "ink", "grape", "coral", "forest", "sunny", "red", "lilac", "mint", "cocoa", "teal", "sky"]
-    box = p.locator("#spage").bounding_box()
-    p.evaluate("scrollBy(0, %d)" % (box["y"] - 20))
     for i, (n, c) in enumerate(zip(names, colors)):
         p.evaluate("([n, c]) => { document.querySelector(`[data-act=ink-brush][data-v=${n}]`).click(); document.querySelector(`[data-act=ink-color][data-v=${c}]`).click(); document.querySelector('[data-act=ink-size][data-v=\"9\"]').click(); }", [n, c])
         box = p.locator("#spage").bounding_box()
-        x, y, w = box["x"] + 14 + (i % 2) * box["width"] / 2, box["y"] + 24 + (i // 2) * 56, box["width"] / 2 - 34
+        x, y, w = box["x"] + 14 + (i % 2) * box["width"] / 2, box["y"] + 20 + (i // 2) * box["height"] / 9.6, box["width"] / 2 - 34
         p.mouse.move(x, y)
         p.mouse.down()
         for k in range(1, 25):
@@ -853,13 +846,12 @@ def studio(b, store):
     box = p.locator("#spage").bounding_box()
     p.mouse.move(box["x"] + 60, box["y"] + 2)
     p.mouse.down()
-    p.mouse.move(box["x"] + 60, box["y"] + 60, steps=12)
+    p.mouse.move(box["x"] + 60, box["y"] + 70, steps=14)
     p.mouse.up()
     ok(lines.count() < 18, "the eraser takes lines away", str(lines.count()))
     p.evaluate("document.querySelector('[data-act=ink-undo]').click()")
     ok(lines.count() == 18, "and Undo brings them back", str(lines.count()))
     p.evaluate("document.querySelector('[data-act=scrap-tool][data-v=\"\"]').click()")
-    p.evaluate("scrollTo(0, 0)")
 
     def sheet_to(n):
         p.evaluate("document.querySelector('[data-act=scrap-tool][data-v=sticker]').click()")
@@ -874,7 +866,7 @@ def studio(b, store):
     ok("#A8D8F9" in p.inner_html(".el.k-sticker.sel"), "a sticker can change color")
     p.evaluate("document.querySelector('[data-act=el-copy]').click()")
     ok(p.locator(".el.k-sticker").count() == 2 and p.locator(".el.k-sticker").last.inner_html().count("#A8D8F9") > 0, "and be copied, color and all")
-    sheet_to(11)
+    sheet_to(16)
     audit(p, "sticker sheet, words")
     snap(p, "85-words")
     p.click(".stickers [data-s=wproud]")
@@ -884,13 +876,12 @@ def studio(b, store):
     p.press("#f-emo", "Enter")
     ok("🦄" in p.inner_text(".el.k-sticker.sel") or "🦄" in p.inner_html(".el.k-sticker.sel"), "any emoji works as a sticker")
     p.wait_for_function("document.querySelector('#jr-state').textContent === 'Saved'")
-    p.evaluate("document.querySelector('#spage').scrollIntoView({ block: 'start' })")
     p.wait_for_timeout(300)
     snap(p, "86-studio-page")
     ok(e2e.sync_now(p) and not p.errors, "it all saves", "; ".join(p.errors))
     q = start(b, "open", email="studio@example.com")
     unlock(q)
-    q.click(".diary [data-act=jr-open]")
+    q.click(".index [data-act=jr-open]")
     q.wait_for_selector(".spage .k-sticker")
     ok(q.locator("#spage .inks g[data-key]").count() == 18 and text(q, ".asked p") == q2, "the other device shows the same page", str(q.locator("#spage .inks g[data-key]").count()))
     audit(q, "open Duo, studio page")
@@ -998,10 +989,14 @@ def night(b, store):
     snap(p, "90-night-paige")
     close(p)
     unlock(p)
-    p.click(".diary [data-act=jr-open]")
+    low = p.evaluate(CONTRAST, [".index b", ".index em", ".index small", ".lf h1"])
+    ok(not low, "night: the index is readable", str(low))
+    p.click(".index [data-act=jr-open]")
+    if p.query_selector("[data-act=jr-over]"):
+        p.click("[data-act=jr-over]")
     p.wait_for_selector(".spage .k-sticker")
-    tap(p, ".el.k-text")
-    low = p.evaluate(CONTRAST, [".k-text span", ".scrap .chip", ".scrap .sub"])
+    tap(p, ".el.k-box")
+    low = p.evaluate(CONTRAST, [".k-box .tx", ".fpage .chip", ".fpage .tool"])
     ok(not low, "night: the scrapbook's words stand out too", str(low))
     audit(p, "night, scrapbook page")
     snap(p, "91-night-scrapbook")

@@ -10,16 +10,20 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - **Today:** the week, a one-line add box that reads the day and time out of what you type, to-dos, the day's
   trackers to color in, and what's coming up. Finishing a to-do earns a sticker. If you fall behind, pAIge offers
   to shift the rest of the day.
-- **Calendar:** a month of squares with to-dos and bills in them, and a week view.
+- **Calendar:** a month of squares with to-dos and bills in them, and a week view. Tap the drawings over a month to
+  pick others. An event can invite other people on Almanac. When they say yes it's on their calendar too, and changes
+  and cancellations follow. They see that event and nothing else.
 - **Pages:** add and remove these whenever you like. Removing a page keeps what's in it.
   - Trackers, each drawn its own way: mood cats, a sleep wheel, a vine for habits, the month's doodle, mugs
-    that fill, a 1 to 5 scale, a few words. You can make your own.
+    that fill, a 1 to 5 scale, a few words. You can make your own, and pick its drawings from six sets (botanical,
+    celestial, seasonal, cute, minimalist, everyday) or have one of each. Ten characters can wear your mood.
   - Lists that color in as you finish things: movies as popcorn, books on a shelf, sticky notes.
   - "When did I last…" for the car and the house, with mileage.
   - Bills (due dates only) and savings jars.
   - On my mind, for ideas that don't have a day yet.
-- **Journal:** a page a day with three good things. It's locked with a passphrase (see below). Any page can
-  become a scrapbook page: photos, stickers, washi tape, words and doodles, placed by hand.
+- **Journal:** a book. The passphrase (see below) opens the cover onto an index of every entry and a New Entry button,
+  and pages turn. A day has a writing page and a free page for text boxes, photos, stickers, washi tape and drawing, all
+  placed, sized and turned by hand. Extra pages can start blank. The cover's color, pattern, title and stickers are yours.
 - **pAIge:** a chat with Claude about your plans. She can propose changes (add or move a to-do, add a bill, save
   an idea, fill in a tracker, add to a list). Nothing changes until you tap the change she proposes.
 - **Reminders:** a push before a timed to-do, the plan each morning, a nudge to color in the trackers, and a
@@ -35,7 +39,7 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - `supabase/migrations/` holds the database. A push to `main` that changes `supabase/` runs
   `.github/workflows/supabase.yml`, which applies new migrations. It needs three repository secrets:
   `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID`, `SUPABASE_DB_PASSWORD`.
-- `supabase/functions/` holds three server functions, deployed by the same workflow:
+- `supabase/functions/` holds five server functions, deployed by the same workflow:
   - `paige` sends the chat to the Claude API. It needs the function secret `ANTHROPIC_API_KEY` (set in the
     Supabase dashboard, under Edge Functions, Secrets). Without it pAIge says she isn't set up yet. Optional:
     `PAIGE_EMAILS` (comma-separated; only these accounts may chat), `PAIGE_MODEL` (default `claude-opus-5-6`),
@@ -46,6 +50,12 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
     push servers. The signing keys are made by the function on first use. There's nothing to set up by hand.
   - `sleep` fills in the Sleep tracker from a watch: Garmin Connect to Apple Health, then an iPhone Shortcut posts
     the night here with a key made in Settings. The key can only add sleep. A night typed by hand is never changed.
+  - `share` carries invitations. Someone is invited by the email they use for Almanac. The server keeps the event's name, date,
+    time, length, repeat, icon and color, and only for events somebody was invited to. Notes, steps and everything else stay
+    out. Only the person who made the event can change it; a guest can say yes or no, tick it off, or drop out. Its tables
+    (`shared_events`, `shared_guests`, `people`) can only be read by the function. Open apps ask about once a minute, and a push
+    goes to phones with reminders on.
+  - `spotify` is described below.
 - The Tally link: Tally's Settings makes a code, and Almanac's Settings takes it. Tally's `almanac` function answers
   with the name, date and amount of each bill and card payment due, and nothing else. The dates are kept on the phone,
   not in Almanac's database. Ticking one off here doesn't tell Tally.
@@ -54,6 +64,10 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
   repeat), `afterId` (the to-do it comes right after) or `after` (a cue in words), and a picked `icon` and `color`.
 - Lines for hard days are `line` items. They're saved like to-dos, not locked, and never put in what pAIge is sent.
 - `src/prompts.js` holds the journal's questions. They change daily, and everyone gets the same one on the same day.
+- `src/stamps.js` holds the 150 drawings for trackers and months. `mix:<set>` in a tracker's icon means one of each.
+- `src/views/book.js` is the journal's cover, index and pages, `src/views/scrap.js` its free page and tools, and `src/flip.js` turns
+  the page (with reduced motion on, it just changes). An entry keeps its placed things in `art`, as fractions of the page, so they
+  land in the same spot on every screen. Fields it doesn't know are kept when it's saved.
 - `src/views/inks.js` draws the brushes and `src/views/stickers.js` holds the sticker sheets. A page keeps only points and names.
 - Spotify: the `spotify` function names pasted songs, and makes private playlists. It needs the function secrets `SPOTIFY_CLIENT_ID`
   and `SPOTIFY_CLIENT_SECRET` from an app at developer.spotify.com (the owner needs Premium, and at most five people can be
@@ -101,17 +115,18 @@ That runs:
 
 - the planner's rules, the journal lock, what pAIge may change, and the reminder planner (`tests/*.test.mjs`)
 - the database's privacy rules on a throwaway Postgres (`tests/db/run.sh`)
-- the two server functions for real, in Deno, against that Postgres, with stand-ins for sign-in, Claude and the
+- the server functions for real, in Deno, against that Postgres, with stand-ins for sign-in, Claude and the
   phones' push service (`tests/fn/run.sh`)
-- the whole app in a browser sized like the iPhone Duo, against a stand-in server (`tests/e2e.py` and
-  `tests/e2e2.py`, which need Python with Playwright). Add `shots` to save pictures to `tests/shots/`.
+- the whole app in a browser sized like the iPhone Duo, against a stand-in server (`tests/e2e.py`,
+  `tests/e2e2.py` and `tests/e2e3.py`, which need Python with Playwright). Add `shots` to save pictures to `tests/shots/`.
 
-The browser test covers the Duo closed, open upright, open sideways, Split View and in a Safari tab. It checks that
+The browser test covers the Duo closed, closed and sideways, open upright, open sideways, Split View and in a Safari tab. It checks that
 nothing tappable sits in the clock pill's corner or in the top band, that nothing is centered on the fold, and that
 the page follows a fold or turn.
 
-Not tested yet: a real iPhone Duo, a real push arriving on a phone, and the sleep Shortcut on a real
-iPhone.
+`tests/oldbook.mjs` makes a journal as 2026.12.30.3 saved it, so the tests can check that old pages still open unchanged.
+
+Not tested on a real iPhone yet: the page turn, dragging and typing on the free page, invitation pushes, and the sleep Shortcut.
 
 ## Not built yet
 

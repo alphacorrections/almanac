@@ -15,7 +15,8 @@ import { S, bubble, btn, chip, esc, field, money, rich, round, seg } from "../ui
 import { describe } from "../paige.js";
 import { LEADS, remindOf } from "../nudges.js";
 import { PUSH } from "../push.js";
-import { TAPES, stickerArt, stickerName } from "./scrap.js";
+import { PAPERS, TAPES, firstEmoji, stickerArt, stickerName } from "./scrap.js";
+import { COVERS, PATTERNS, coverArt, coverOf, entries } from "./book.js";
 import { SHEETS_OF, STICKERS } from "./stickers.js";
 import { TALLY, linked } from "../tally.js";
 import { SPOT, hm, liftLine, nightOn, spotOn, workoutLine, workoutsOn } from "../spotter.js";
@@ -125,8 +126,8 @@ export const SHEETS = {
     return `<form data-form="art" class="stack">${bar(`Drawings for ${esc(L.name)}`)}
       ${stampPicks(x, sampleOne({ ...now, icon: "" }), ownLook(now), sample(now))}
       ${yes && !on ? `<div class="field"><p class="lab">Drawn as</p><div class="chips">${chip("f", "A vine", v.look === "vine", { k: "look", v: "vine" }, "plain")}${chip("f", "The month’s doodle", v.look !== "vine", { k: "look", v: "doodle" }, "plain")}</div></div>` : ""}
-      ${on && L.type !== "note" ? `<label class="check"><input type="checkbox" name="strung" data-box="1"${v.strung ? " checked" : ""}><span>Hang them on a vine, one day after the next</span></label>` : ""}
-      ${on && L.type === "sleep" ? `<label class="check"><input type="checkbox" name="grid" data-box="1"${v.grid ? " checked" : ""}><span>Use them for the month too, instead of the wheel</span></label>` : ""}
+      ${on && L.type !== "note" ? `<label class="check"><input type="checkbox" name="strung" data-bool="1"${v.strung ? " checked" : ""}><span>Hang them on a vine, one day after the next</span></label>` : ""}
+      ${on && L.type === "sleep" ? `<label class="check"><input type="checkbox" name="grid" data-bool="1"${v.grid ? " checked" : ""}><span>Use them for the month too, instead of the wheel</span></label>` : ""}
       ${on ? (["sleep", "scale"].includes(L.type) ? `<p class="sub">Their color still shows ${L.type === "sleep" ? "how long you slept" : "how high it was, from 1 to 5"}.</p>` : tintPart(x)) : L.type === "count" || L.type === "note" || (yes && v.look === "vine") ? swatch(x) : ""}
       <div class="btns"><button class="btn">Use these</button></div><p class="sub">Only the drawings change. Everything you’ve colored in stays.</p></form>`;
   },
@@ -219,11 +220,39 @@ export const SHEETS = {
     return `${bar("Sleep from your watch", true)}${err}${last}${x.key ? `${box("Address", url)}${box("Your key, shown only once", x.key)}${steps}` : ""}
       <div class="btns">${btn("watch-look", "Check again", "line")}${x.key ? "" : btn("watch-new", "New key and steps", "line")}${btn("watch-off", "Disconnect", "quiet")}</div>${x.key ? "" : '<p class="sub">A new key stops the old one, so you’d paste it into the Shortcut again.</p>'}<p class="sub">A night you type in yourself is never changed.</p>`;
   },
+  /** The sticker library: sheets to flip through, a search, the ones just used, and any emoji. */
   sticker(x) {
-    const n = x.set || 0, one = (k) => `<button type="button" class="${STICKERS[k].w ? "word" : ""}" data-act="scrap-sticker" data-s="${k}" aria-label="${esc(stickerName(k))}">${stickerArt(k)}</button>`;
-    return `${bar("Stickers")}<form data-form="emoji" class="quick emo"><label class="sr" for="f-emo">Any emoji</label><input id="f-emo" name="emo" value="${esc(x.f.emo)}" placeholder="Or type any emoji" autocomplete="off"><button aria-label="Add it">${ic("plus", 22)}</button></form>
-      <div class="swipe" role="group" aria-label="Kinds of stickers">${SHEETS_OF.map(([name], i) => chip("stick-set", name, n === i, { v: i }, "plain")).join("")}</div>
-      <div class="stickers${SHEETS_OF[n][0] === "Words" ? " words2" : ""}">${Object.keys(SHEETS_OF[n][1]).map(one).join("")}</div><p class="sub">Once it’s on the page, tap it to change its color or size, or make another.</p>`;
+    const n = x.set || 0, q = (x.f.emo || "").trim().toLowerCase(), emo = firstEmoji(x.f.emo || ""), recent = S.jr.art.recent, one = (k) => `<button type="button" class="${STICKERS[k] && STICKERS[k].w ? "word" : ""}" data-act="scrap-sticker" data-s="${esc(k)}" data-key="s${esc(k)}" aria-label="${esc(stickerName(k))}">${stickerArt(k)}</button>`;
+    const hits = q && !emo ? SHEETS_OF.flatMap(([set, list]) => Object.keys(list).filter((k) => stickerName(k).toLowerCase().includes(q) || (q.length > 2 && set.toLowerCase().startsWith(q)))) : [];
+    const body = emo ? `<div class="stickers">${one("e:" + emo)}</div>` : q ? (hits.length ? `<div class="stickers">${hits.map(one).join("")}</div>` : `<p class="empty">No sticker by that name. You can type any emoji instead.</p>`)
+      : `${recent.length ? `<p class="lab">Just used</p><div class="swipe recents" role="group" aria-label="Just used">${recent.map(one).join("")}</div>` : ""}<div class="swipe" role="group" aria-label="Kinds of stickers">${SHEETS_OF.map(([name], i) => chip("stick-set", name, n === i, { v: i }, "plain")).join("")}</div>
+      <div class="stickers${SHEETS_OF[n][0] === "Words" ? " words2" : ""}">${Object.keys(SHEETS_OF[n][1]).map(one).join("")}</div>`;
+    return `${bar("Sticker library")}<form data-form="emoji" class="quick emo"><label class="sr" for="f-emo">Search the stickers, or type an emoji</label><input id="f-emo" name="emo" data-live="1" value="${esc(x.f.emo)}" placeholder="Search, or type any emoji" autocomplete="off"><button aria-label="Add it">${ic("plus", 22)}</button></form>
+      ${body}<p class="sub">Once it’s on the page, drag it where you want. Tap it to change its color or size, or make another.</p>`;
+  },
+  /** A new entry: a page with the day's questions, or an empty one. */
+  newpage(x) {
+    const day = x.f.day || today(), mine = entries().find((p) => p.day === day && p.kind !== "free"), word = day === today() ? "today’s" : `${fmtDay(day, { weekday: "long" })}’s`;
+    const tile = (v, art, name, more) => `<button type="button" class="ptile" data-act="jr-make" data-v="${v}"><span class="pic" aria-hidden="true">${art}</span><span class="txt"><b>${name}</b><small>${more}</small></span></button>`;
+    return `${bar("New Entry")}<form data-form="newpage" class="stack">${field("f-day", "For", `<input id="f-day" name="day" data-live="1" type="date" value="${esc(day)}" max="${today()}">`)}</form>
+      ${tile("free", '<i class="pg dotty"><u></u><s></s><em></em></i>', "A free page", "Empty dotted paper. Put words, photos and stickers anywhere.")}
+      ${tile("", '<i class="pg asky"><u></u><u></u><u></u><b></b></i>', mine ? `Open ${word} page` : `${word.replace(/^t/, "T")} questions`, mine ? "You’ve already started it." : "Three things, a question, and room to write, with a free page facing it.")}`;
+  },
+  jpage(x) {
+    const v = x.f;
+    return `<form data-form="jpage" class="stack">${bar("Page settings")}${f("f-title", "Title", x, "title", 'maxlength="80" placeholder="Beach day"')}${field("f-day", "Day", `<input id="f-day" name="day" type="date" value="${esc(v.day)}" max="${today()}" required>`)}
+      <div class="field"><p class="lab">Paper on the free page</p><div class="chips papers">${Object.entries(PAPERS).map(([k, n]) => `<button type="button" class="chip plain" data-act="f" data-k="paper" data-v="${k}" aria-pressed="${(v.paper || "") === k}"><i class="pp-${k || "dots"}"></i>${n}</button>`).join("")}</div></div>
+      <div class="btns"><button class="btn">Save</button></div></form><hr>${x.sure ? `<div class="err"><p>This deletes both sides of this entry, on all your devices.</p><div class="btns">${btn("jr-delete", "Delete it")}${btn("leaf-sure", "Keep it", "quiet")}</div></div>` : `<div class="btns">${btn("leaf-sure", "Delete this entry", "quiet")}</div>`}`;
+  },
+  cover(x) {
+    const v = x.f, n = x.set || 0, c = { ...coverOf(), t: v.t || "Journal", c: v.c, p: v.p, s: v.s };
+    return `<form data-form="cover" class="stack">${bar("Your cover")}<div class="tryon" aria-hidden="true">${coverArt(c)}</div>
+      ${f("f-t", "Written on it", x, "t", 'maxlength="24" placeholder="Journal" data-live="1"')}
+      <div class="field"><p class="lab">Color</p><div class="swipe" role="group" aria-label="Color">${COVERS.map((k) => `<button type="button" class="ink-dot" data-act="f" data-k="c" data-v="${k}" aria-pressed="${v.c === k}" aria-label="${k}" style="--c:var(--${k})"></button>`).join("")}</div></div>
+      <div class="field"><p class="lab">Pattern</p><div class="chips">${Object.entries(PATTERNS).map(([k, name]) => chip("f", name, (v.p || "") === k, { k: "p", v: k }, "plain")).join("")}</div></div>
+      <div class="field"><p class="lab">Stickers, up to five</p><div class="swipe" role="group" aria-label="Kinds of stickers">${SHEETS_OF.map(([name], i) => chip("stamp-set", name, n === i, { v: i }, "plain")).join("")}</div>
+      <div class="stickers${SHEETS_OF[n][0] === "Words" ? " words2" : ""}">${Object.keys(SHEETS_OF[n][1]).map((k) => `<button type="button" class="${STICKERS[k].w ? "word" : ""}" data-act="cover-stk" data-s="${k}" data-key="c${k}" aria-pressed="${v.s.includes(k)}" aria-label="${esc(stickerName(k))}">${stickerArt(k)}</button>`).join("")}</div></div>
+      <p class="sub">The cover shows before your passphrase, so don’t write anything private on it.</p><div class="btns"><button class="btn">Use this cover</button></div></form>`;
   },
   words(x) {
     return `<form data-form="words" class="stack">${bar(x.id ? "Change the words" : "Add some words")}${f("f-t", "Words", x, "t", 'maxlength="60" required placeholder="best day"')}

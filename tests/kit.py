@@ -8,8 +8,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 API, APP = "http://127.0.0.1:54777", "http://127.0.0.1:4777/"
 DAY, NIGHT = "2026-12-29T14:30:00-05:00", "2026-12-29T21:30:00-05:00"
 # The Duo as measured: closed, closed in Safari, open upright (app and Safari), open sideways (app and Safari), Split View, closed sideways.
-SIZES = {"fold": (466, 678), "fold-safari": (382, 580), "open": (669, 951), "open-safari": (669, 867), "side": (951, 669), "side-safari": (951, 585), "split": (469, 669), "fold-side": (594, 466), "iphone": (390, 844)}
-PILL = {"fold": "top:8px;right:6px;width:72px;height:227px;border-radius:36px", "open": "top:12px;right:12px;width:114px;height:60px;border-radius:30px", "side": "top:10px;right:10px;width:52px;height:100px;border-radius:26px"}
+SIZES = {"fold": (466, 678), "fold-safari": (382, 580), "open": (669, 951), "open-safari": (669, 867), "side": (951, 669), "side-safari": (951, 585), "split": (469, 669), "fold-side": (594, 466), "turned": (678, 466), "turned-left": (678, 466), "iphone": (390, 844)}
+# Closed and sideways, iOS keeps the clock's strip off the page (594 wide) or lets the page run under it at one end or the other (678 wide).
+STRIP = {"turned": "--safe-r", "turned-left": "--safe-l"}
+PILL = {"fold-side": "", "turned": "top:8px;right:6px;width:72px;height:227px;border-radius:36px", "turned-left": "bottom:8px;left:6px;width:72px;height:227px;border-radius:36px", "fold": "top:8px;right:6px;width:72px;height:227px;border-radius:36px", "open": "top:12px;right:12px;width:114px;height:60px;border-radius:30px", "side": "top:10px;right:10px;width:52px;height:100px;border-radius:26px"}
 
 
 def serve():
@@ -34,6 +36,8 @@ def phone(browser, size="fold", at=DAY, app=True):
     page.errors = []
     page.on("pageerror", lambda e: page.errors.append("page error: " + str(e)))
     page.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and page.errors.append("console: " + m.text))
+    if size in STRIP:
+        page.add_init_script(f"document.addEventListener('DOMContentLoaded', () => document.documentElement.style.setProperty('{STRIP[size]}', '84px'))")
     page.goto(APP)
     page.wait_for_selector(".nav")
     page.evaluate("document.fonts.ready")
@@ -42,7 +46,7 @@ def phone(browser, size="fold", at=DAY, app=True):
 
 def pill(page, size):
     """Draws the clock pill where iOS puts it, so pictures show what the phone shows."""
-    css = PILL.get(size.split("-")[0]) if "safari" not in size else None
+    css = PILL.get(size, PILL.get(size.split("-")[0])) if "safari" not in size else None
     if css:
         page.evaluate("(css) => { const d = document.createElement('div'); d.id = 'pill'; d.style.cssText = 'position:fixed;z-index:99;background:#000;pointer-events:none;' + css; document.body.appendChild(d); }", css)
 

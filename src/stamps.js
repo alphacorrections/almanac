@@ -6,7 +6,7 @@ import { HEX, STICKERS } from "./views/stickers.js";
 export const STAMP_SETS = [
   ["botanical", "Botanical", "leaf sprout fern lavender flower daisy blossom sunflower tulip rose lotus dandelion monstera olive berries clover wreath bouquet vase succulent cactus potted mushroom tree".split(" ")],
   ["celestial", "Celestial", "moon crescent fullmoon halfmoon star sparkle sparkles shooting sun sunface eclipse constell planet saturn galaxy nightcloud cloud rainbow rocket ufo astro".split(" ")],
-  ["seasonal", "Seasonal", "snow mitten snowglobe snowman sled xmas hollyb ginger cane valentine blossom egg2 seedling boots kite shell beachball sunnies popsicle melon maple acorn pumpkin candycorn ghost lantern".split(" ")],
+  ["seasonal", "Seasonal", "snow mitten snowglobe snowman sled xmas hollyb ginger cane valentine egg2 seedling boots kite shell beachball sunnies popsicle melon maple acorn pumpkin candycorn ghost lantern".split(" ")],
   ["cute", "Cute", "cat kitty bunny beanie bear koala panda pig otter hedgehog axolotl frog ducky chick bee butterfly paw cloudy starry mushy toasty bow heart strawberry boba cupcake".split(" ")],
   ["minimal", "Minimalist", "sdot sring ssquare sdiamond stri shex spetal sthin sspark slove sarch shalf splus spill sbloom swave".split(" ")],
   ["everyday", "Everyday", "weights shoe bike drop cup tea bath sleep candle book books pencil palette yarn camera note headphones game phone laptop broom laundry money letter bulb clock car plane house fire".split(" ")],

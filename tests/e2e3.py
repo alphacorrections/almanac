@@ -1,11 +1,11 @@
 """Fernanda's list, driven in a browser against the stand-in server: icons for every tracker, the journal as a book, and invitations.
    python3 tests/e2e3.py [icons] [book] [invites] [shots]"""
-import json, os, sys
+import json, os, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2e
-from e2e import audit, close, ok, see, snap, tab, text, toast, uid_of
-from e2e2 import start
-from kit import DAY, NIGHT, run
+from e2e import audit, close, index, ok, see, snap, tab, text, todays, toast, uid_of
+from e2e2 import PASS, make_journal, photo_file, saved, start, tap, unlock
+from kit import APP, DAY, NIGHT, ROOT, SIZES, run
 
 
 def row(store, kind, id_, data):
@@ -355,6 +355,333 @@ def invites(b, store):
     f.context.close()
 
 
+# Where a thing sits on the page, in page units: center, width, height and turn, worked out from what's on screen.
+SPOT = """(e) => { const p = document.querySelector('#spage'), k = 1000 / p.clientWidth, t = new DOMMatrix(getComputedStyle(e).transform);
+  return { x: e.offsetLeft * k, y: e.offsetTop * k, w: e.offsetWidth * k, h: e.offsetHeight * k, r: Math.round(Math.atan2(t.b, t.a) * 180 / Math.PI) }; }"""
+spot = lambda p, sel: p.eval_on_selector(sel, SPOT)
+near = lambda a, b, by=4: all(abs(a[k] - b[k]) <= by for k in a)
+
+
+def drag(p, sel, dx, dy, grip=None):
+    """Press, slide, let go. grip is one of the two handles."""
+    box = p.locator(grip or sel).first.bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    p.mouse.move(x, y)
+    p.mouse.down()
+    p.mouse.move(x + dx, y + dy, steps=8)
+    p.mouse.up()
+
+
+def swipe(p, dx):
+    box = p.locator(".book .lf").last.bounding_box()
+    x, y = box["x"] + box["width"] / 2 - dx / 2, box["y"] + box["height"] * 0.12
+    p.evaluate("""([x, y, dx]) => { const at = document.elementFromPoint(x, y), go = (t, x) => at.dispatchEvent(new PointerEvent(t, { pointerId: 5, isPrimary: true, bubbles: true, cancelable: true, clientX: x, clientY: y }));
+      go('pointerdown', x); for (let i = 1; i < 6; i++) go('pointermove', x + dx * i / 5); go('pointerup', x + dx); }""", [x, y, dx])
+
+
+def book(b, store):
+    you = "book@example.com"
+    # ---- a journal made before the book, with one of everything in it
+    pic = photo_file(800, 600)
+    old = json.loads(subprocess.run(["node", os.path.join(ROOT, "tests/oldbook.mjs"), PASS, pic], check=True, capture_output=True, text=True).stdout)
+    store.rows[uid_of(you)] = {r["id"]: row(store, r["kind"], r["id"], r["data"]) for r in old}
+    before = {r["id"]: json.dumps(r["data"], sort_keys=True) for r in old}
+    p = start(b, email=you)
+    tab(p, "journal")
+    ok(p.query_selector(".shutbook .jcover") is not None and see(p, ".box", "Your journal is locked"), "locked, it's a closed book")
+    audit(p, "closed book")
+    snap(p, "130-locked")
+    p.fill("#pw", PASS)
+    p.click("form[data-form=unlock] .btn")
+    p.wait_for_selector(".book[data-at=cover]", timeout=15000)
+    ok(p.query_selector(".nav") is None and p.evaluate("(() => { const r = document.querySelector('.book').getBoundingClientRect(); return r.width === innerWidth && r.height === innerHeight; })()"), "the right passphrase brings up the cover, full screen")
+    snap(p, "131-cover")
+    index(p)
+    ok([x.strip() for x in p.locator(".index b").all_inner_texts()] == ["Beach day", "First page ever."] and p.locator(".index em").all_inner_texts() == ["4", "2"], "it opens to an index of the entries from before, with page numbers", text(p, ".index"))
+    ok(p.query_selector("[data-act=jr-new]") is not None and "New Entry" in text(p, ".newrow"), "and a New Entry button")
+    p.click('.index [data-id="old-1"]')
+    ok(p.input_value(".write") == "First page ever.\nIt rained." and p.input_value('input[data-i="2"]') == "Socks", "the oldest page has every word")
+    p.click("[data-act=jr-index]")
+    p.click('.index [data-id="old-2"]')
+    ok(text(p, ".asked p") == "What are you looking forward to?" and p.input_value("[data-jr=said]") == "Lemon cake", "so does the next, question and all")
+    p.click("[data-act=jr-over]")
+    p.wait_for_function("() => { const i = document.querySelector('.k-photo img'); return i && i.complete && i.naturalWidth === 800; }", timeout=15000)
+    want = {".k-tape": (430, 300, 380, 6), '[aria-label="Heart sticker"]': (800, 900, 210, 12), ".k-photo": (420, 500, 520, -4)}
+    ok(all(near({k: spot(p, s)[k] for k in "xywr"}, dict(zip("xywr", w))) for s, w in want.items()) and text(p, ".k-text") == "best day ever" and p.locator("#spage .inks g[data-key]").count() == 2, "photo, tape, sticker, words and drawings are all where they were put", str({s: spot(p, s) for s in want}))
+    snap(p, "132-old-page")
+    audit(p, "a page from before")
+    tap(p, ".k-text")
+    p.click("[data-act=el-words]")
+    p.fill("#f-t", "best day of all")
+    p.click(".sheet form .btn")
+    ok(text(p, ".k-text") == "best day of all", "the old kind of words can still be changed")
+    p.click("[data-act=ink-undo]")
+    ok(text(p, ".k-text") == "best day ever", "and Undo puts them back")
+    ok(e2e.sync_now(p), "it syncs")
+    now = {k: json.dumps(r["data"], sort_keys=True) for k, r in store.rows[uid_of(you)].items()}
+    ok(all(now[k] == v for k, v in before.items() if k != "old-2") and not any(r["deleted"] for r in store.rows[uid_of(you)].values()), "looking at old pages changes none of them, and no photo is dropped")
+
+    # ---- a free page: text boxes anywhere
+    tab(p, "journal")
+    index(p)
+    p.click("[data-act=jr-new]")
+    ok(p.locator(".ptile").count() == 2, "a new entry is a free page or the day's questions")
+    audit(p, "new entry")
+    snap(p, "133-new")
+    p.click('.ptile[data-v=free]')
+    ok(see(p, ".hint", "This page is all yours") and "7" in text(p, ".bfoot"), "a free page opens, on the next page of the book", text(p, ".bfoot"))
+    p.click("[data-act=scrap-tool][data-v=text]")
+    ok(p.evaluate("document.activeElement.id") == "box-edit", "Text puts a box down, ready to type in")
+    ok(p.evaluate("parseFloat(getComputedStyle(document.querySelector('#box-edit')).fontSize)") >= 16, "in letters big enough that an iPhone won't zoom in")
+    p.keyboard.type("Plumwhisper: the water was freezing.")
+    p.keyboard.press("Enter")
+    p.keyboard.type("We went in anyway.")
+    a = spot(p, ".k-box")
+    ok(a["h"] > 120 and "\n" in p.input_value("#box-edit"), "it grows as it fills", str(a))
+    audit(p, "writing in a text box")
+    snap(p, "134-writing")
+    p.click(".panes [data-act=el-drop]")
+    ok(not p.query_selector(".sel") and "freezing.\nWe went" in text(p, ".k-box"), "Done puts it down")
+    unit = p.evaluate("document.querySelector('#spage').clientWidth / 1000")
+    a = spot(p, ".k-box")
+    drag(p, ".k-box", 60, 110)
+    c = spot(p, ".k-box")
+    ok(near(c, {**a, "x": a["x"] + 60 / unit, "y": a["y"] + 110 / unit}, 6), "it can be dragged straight away, without picking it first", f"{a} -> {c}")
+    ok(p.query_selector(".frame .grip.size") is not None and p.evaluate("(() => { const f = document.querySelector('.frame').getBoundingClientRect(), e = document.querySelector('.el.sel').getBoundingClientRect(); return Math.abs(f.left - e.left) < 1.5 && Math.abs(f.bottom - e.bottom) < 1.5; })()"), "with its handles around it")
+    snap(p, "135-picked")
+    tl = (c["x"] - c["w"] / 2, c["y"] - c["h"] / 2)
+    drag(p, None, 40, 70, ".grip.size")
+    d = spot(p, ".k-box")
+    ok(abs(d["w"] - c["w"] - 40 / unit) < 6 and abs(d["h"] - c["h"] - 70 / unit) < 6 and abs(d["x"] - d["w"] / 2 - tl[0]) < 5 and abs(d["y"] - d["h"] / 2 - tl[1]) < 5, "the corner handle makes it wider and taller, and the other corner stays put", f"{c} -> {d}")
+    drag(p, None, -400, 0, ".grip.size")
+    f = spot(p, ".k-box")
+    fits = p.evaluate("(() => { const t = document.querySelector('.k-box .tx'); return t.scrollHeight <= t.clientHeight + 2 && t.scrollWidth <= t.clientWidth + 2; })()")
+    ok(f["w"] < d["w"] and fits, "made narrow, the words wrap and none are hidden", str(f))
+    p.click("[data-act=ink-undo]")
+    ok(near(spot(p, ".k-box"), d, 5), "Undo takes back the last change", str(spot(p, ".k-box")))
+    drag(p, None, 90, 60, ".grip.spin")
+    g = spot(p, ".k-box")
+    ok(20 < g["r"] < 90, "the top handle turns it", str(g))
+    p.click("[data-act=ink-undo]")
+    for pane, act, val in (("font", "box-font", "type"), ("ink", "box-ink", "ocean"), ("back", "box-back", "butter")):
+        p.click(f"[data-act=box-pane][data-v={pane}]")
+        p.click(f"[data-act={act}][data-v={val}]")
+    p.click("[data-act=box-pane][data-v=font]")
+    p.click('[data-act=box-align][data-v=c]')
+    cls = p.get_attribute(".k-box .tx", "class")
+    ok("f-type" in cls and "b-note" in cls and "al-c" in cls and "--ocean" in p.get_attribute(".k-box .tx", "style"), "letters, color, what's behind and where they line up can all change", cls)
+    audit(p, "a text box, picked")
+    snap(p, "136-styled")
+    p.click("[data-act=el-drop]")
+    p.click("[data-act=scrap-tool][data-v=text]")
+    p.click("[data-act=el-drop]")
+    ok(p.locator(".k-box").count() == 1, "a box left empty isn't kept")
+
+    # stickers, tape, a photo and a drawing alongside
+    p.click("[data-act=scrap-tool][data-v=sticker]")
+    ok(see(p, ".sheet h2", "Sticker library") and p.locator("[data-act=stick-set]").count() == 17, "the sticker library has 17 sheets")
+    p.fill("#f-emo", "moon")
+    names = p.eval_on_selector_all(".stickers button", "(a) => a.map((e) => e.getAttribute('aria-label'))")
+    ok(len(names) >= 5 and all("moon" in n.lower() for n in names), "which can be searched", str(names))
+    audit(p, "sticker library, searching")
+    snap(p, "137-library")
+    p.click('.stickers [data-s=crescent]')
+    drag(p, ".k-sticker", -70, -40)
+    p.click("[data-act=scrap-tool][data-v=sticker]")
+    ok(p.locator(".recents button").count() == 1, "and keeps the ones just used at hand")
+    close(p)
+    p.click("[data-act=scrap-tool][data-v=tape]")
+    drag(p, ".k-tape", 30, 150)
+    p.set_input_files("#scrap-file", pic)
+    p.wait_for_selector(".k-photo img")
+    drag(p, ".k-photo", 0, 90)
+    p.click("[data-act=scrap-tool][data-v=draw]")
+    s0 = p.locator("#spage").bounding_box()
+    p.mouse.move(s0["x"] + 40, s0["y"] + s0["height"] - 40)
+    p.mouse.down()
+    p.mouse.move(s0["x"] + 160, s0["y"] + s0["height"] - 60, steps=10)
+    p.mouse.up()
+    audit(p, "drawing in the book")
+    snap(p, "138-draw")
+    p.click('[data-act=scrap-tool][data-v=""]')
+    p.click("[data-act=jr-page]")
+    p.fill("#f-title", "The cold beach")
+    p.click(".sheet [data-k=paper][data-v=grid]")
+    audit(p, "page settings")
+    p.click(".sheet form .btn:not(.quiet)")
+    ok(text(p, ".bhead h2") == "The cold beach" and p.query_selector(".spage.pp-grid") is not None, "a page can have a title and other paper")
+    ok(saved(p), "it all saves itself")
+    snap(p, "139-page")
+    kinds = [".k-box", ".k-sticker", ".k-tape", ".k-photo"]
+    here = {k: spot(p, k) for k in kinds}
+    line = p.get_attribute("#spage .inks g[data-key] path", "d")
+
+    # ---- closed and opened again, and on another device
+    p.reload()
+    p.wait_for_selector(".nav")
+    unlock(p)
+    ok(see(p, ".index", "The cold beach"), "after closing the app, the index has it")
+    p.click('.index li:has-text("The cold beach") button')
+    p.wait_for_selector(".k-photo img", timeout=15000)
+    ok(all(near(spot(p, k), here[k], 3) for k in kinds) and p.get_attribute("#spage .inks g[data-key] path", "d") == line and "f-type" in p.get_attribute(".k-box .tx", "class"), "every piece is exactly where it was", str({k: spot(p, k) for k in kinds}) + str(here))
+    ok(e2e.sync_now(p), "it syncs")
+    raw = json.dumps([{**r, "edited_at": "", "synced_at": ""} for r in store.rows[uid_of(you)].values()])
+    ok(not any(w in raw for w in ("Plumwhisper", "cold beach", "crescent", "grid", "butter")), "the server holds none of it in words: not the text, the title, the stickers or the paper")
+    q = start(b, "open", email=you)
+    unlock(q)
+    ok(see(q, ".front", "This book belongs to") and q.locator(".mdays .on").count() == 3, "open like a book, the index faces a month with the days marked", str(q.locator(".mdays .on").count()))
+    audit(q, "open Duo, index")
+    snap(q, "140-open-index", "open")
+    q.click('.index li:has-text("The cold beach") button')
+    q.wait_for_selector(".k-photo img", timeout=15000)
+    ok(q.locator(".book .lf").count() == 2 and all(near({k: v for k, v in spot(q, s).items() if k != "h"}, {k: v for k, v in here[s].items() if k != "h"}, 5) for s in kinds), "the other device has both sides, with everything in its place", str({k: spot(q, k) for k in kinds}))
+    audit(q, "open Duo, a spread")
+    snap(q, "141-open-spread", "open")
+    w0 = q.evaluate("document.querySelector('#spage').clientWidth")
+    q.click("[data-act=jr-big]")
+    ok(q.evaluate("document.querySelector('#spage').clientWidth") > w0 * 1.5, "the free page can have the whole screen")
+    snap(q, "142-open-big", "open")
+    q.click("[data-act=jr-big]")
+    q.click("[data-act=scrap-tool][data-v=sticker]")
+    audit(q, "open Duo, sticker library")
+    close(q)
+    # folding in the middle of it
+    q.fill(".ptitle", "The cold, cold beach")
+    q.evaluate("document.activeElement.blur()")
+    q.set_viewport_size({"width": 466, "height": 678})
+    q.wait_for_function("() => document.documentElement.hasAttribute('data-fold')", timeout=6000)
+    ok(q.locator(".book .lf").count() == 1 and see(q, ".bhead h2", "The cold, cold beach"), "folding it keeps the place", text(q, ".bhead h2"))
+    audit(q, "folded in the middle of a page")
+    ok(saved(q), "and saves")
+    q.context.close()
+
+    # ---- turning pages
+    index(p) if p.query_selector(".book") else unlock(p) if see(p, ".box", "locked", 500) else (tab(p, "journal"), index(p))
+    p.click('.index [data-id="old-2"]')
+    p.wait_for_selector(".write")
+    at = lambda: text(p, ".bfoot b")
+    seen = [at()]
+    for _ in range(2):
+        p.click('[data-act=jr-turn][data-n="1"]')
+        seen.append(at())
+    p.click('[data-act=jr-turn][data-n="-1"]')
+    seen.append(at())
+    ok(seen == ["4", "5", "6", "5"], "the arrows turn one page at a time", str(seen))
+    swipe(p, -160)
+    seen = [at()]
+    swipe(p, 160)
+    seen.append(at())
+    ok(seen == ["6", "5"], "so does a swipe", str(seen))
+    ok(not p.query_selector(".frame"), "which moves nothing on the page")
+    p.click("[data-act=jr-index]")
+
+    # ---- more than one a day, another day, and deleting
+    todays(p)
+    ok(p.query_selector(".asked") is not None and p.locator("[data-act=jr-over]").count() == 1, "the day's questions are still there")
+    p.fill(".write", "Second one today")
+    p.click("[data-act=jr-index]")
+    ok(p.locator('.index li:has-text("Today")').count() == 2, "a day can have more than one entry", text(p, ".index"))
+    todays(p)
+    ok(p.input_value(".write") == "Second one today", "asking for today's questions again opens the page that's there")
+    p.click("[data-act=jr-index]")
+    p.click("[data-act=jr-new]")
+    p.fill("#f-day", "2026-12-20")
+    p.click('.ptile[data-v=free]')
+    p.click("[data-act=jr-index]")
+    ok(p.locator(".index li").count() == 4, "a page nobody wrote on isn't kept", str(p.locator(".index li").count()))
+    p.click('.index li:has-text("Second one today") button')
+    p.click("[data-act=jr-page]")
+    p.click(".sheet [data-act=leaf-sure]")
+    p.click(".sheet [data-act=jr-delete]")
+    ok(toast(p, "Page deleted") and p.locator(".index li").count() == 3, "an entry can be deleted")
+    p.click("#toast [data-act=undo]")
+    ok(p.wait_for_selector('.index li:has-text("Second one today")') is not None, "and brought back")
+    p.click('.index li:has-text("Second one today") button')
+    ok(p.input_value(".write") == "Second one today", "whole")
+
+    # ---- the cover
+    p.click("[data-act=jr-index]")
+    p.click(".bhead [data-act=jr-cover]")
+    p.fill("#f-t", "Nanda’s book")
+    p.click(".sheet [data-k=c][data-v=mint]")
+    p.click(".sheet [data-k=p][data-v=dots]")
+    p.click('.sheet .stickers [data-s=bow]')
+    audit(p, "changing the cover")
+    snap(p, "143-cover-sheet")
+    p.click(".sheet form > .btns .btn")
+    p.click("[data-act=jr-lock]")
+    ok(see(p, ".shutbook .plate", "Nanda’s book") and "pt-dots" in p.get_attribute(".shutbook .jcover", "class") and p.locator(".shutbook .onit span").count() == 4, "the cover can be made your own")
+    p.context.close()
+
+    # ---- the page turn itself, with motion on
+    ctx = b.new_context(viewport={"width": 669, "height": 951}, device_scale_factor=2, has_touch=True, reduced_motion="no-preference", timezone_id="America/New_York", locale="en-US")
+    ctx.add_init_script("for (const k of ['width','height']) Object.defineProperty(screen, k, { get: () => ({ width: 466, height: 678 })[k] }); Object.defineProperty(navigator, 'standalone', { get: () => true });")
+    m = ctx.new_page()
+    m.errors = []
+    m.on("pageerror", lambda e: m.errors.append(str(e)))
+    m.clock.set_fixed_time(DAY)
+    m.goto(APP)
+    m.wait_for_selector(".nav")
+    e2e.sign_in(m, you)
+    e2e.synced(m)
+    close(m)
+    tab(m, "journal")
+    m.fill("#pw", PASS)
+    m.click("form[data-form=unlock] .btn")
+    m.wait_for_selector(".turning .leafing", timeout=15000)
+    m.evaluate("document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 330; })")
+    turned = m.evaluate("[...document.querySelectorAll('.leafing')].map((e) => getComputedStyle(e).transform)")
+    ok(all(t.startswith("matrix3d") for t in turned), "the cover swings open", str(turned))
+    snap(m, "144-opening", "open")
+    ok(m.locator("#app .index").count() == 1 and m.evaluate("document.querySelectorAll('.turning [id], .turning [data-act]').length") == 0, "the picture of the page that turns can't be tapped")
+    m.evaluate("document.getAnimations().forEach((a) => a.play())")
+    m.wait_for_selector(".turning", state="detached", timeout=5000)
+    m.click('.index [data-id="old-2"]')
+    m.wait_for_selector(".turning .leafing")
+    m.evaluate("document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 250; })")
+    snap(m, "145-turning", "open")
+    m.evaluate("document.getAnimations().forEach((a) => a.play())")
+    for _ in range(6):   # faster than the pages can turn
+        m.evaluate("document.querySelector('[data-act=jr-turn][data-n=\"1\"], .bfoot [data-act=jr-new]').click()")
+        if m.query_selector(".sheet"):
+            close(m)
+    m.wait_for_selector(".turning", state="detached", timeout=5000)
+    ok(m.locator(".turning").count() == 0 and not m.errors, "turning quickly leaves nothing behind", str(m.errors))
+    m.click("[data-act=jr-shut]")
+    m.wait_for_selector(".nav", timeout=6000)
+    ok(m.query_selector(".book") is None and m.query_selector(".t-today[aria-current]") is not None, "closing it swings the cover shut and goes back to Today")
+    ctx.close()
+
+    # ---- every screen
+    for size in SIZES:
+        r = start(b, size, email=you, at=NIGHT if size == "split" else DAY)
+        unlock(r)
+        audit(r, f"{size}, index")
+        snap(r, f"150-{size}-index", size)
+        r.click('.index [data-id="old-2"]')
+        audit(r, f"{size}, writing page")
+        if r.query_selector("[data-act=jr-over]"):
+            r.click("[data-act=jr-over]")
+        r.wait_for_selector("#spage")
+        audit(r, f"{size}, free page")
+        fit = r.evaluate("(() => { const a = document.querySelector('#spage').getBoundingClientRect(), l = document.querySelector('.fpage').getBoundingClientRect(); return a.width > 150 && a.right <= l.right + 1 && a.bottom <= l.bottom + 1 && Math.abs(a.height / a.width - 1.3) < 0.03; })()")
+        ok(fit, f"{size}: the whole free page fits, at the right shape")
+        r.click("[data-act=scrap-tool][data-v=text]")
+        r.keyboard.type("Hello from " + size)
+        audit(r, f"{size}, writing in a box")
+        r.click(".panes [data-act=box-pane][data-v=back]")
+        audit(r, f"{size}, a box picked")
+        snap(r, f"151-{size}-box", size)
+        r.click("[data-act=el-del]")
+        r.click("[data-act=scrap-tool][data-v=draw]")
+        audit(r, f"{size}, drawing")
+        r.click('[data-act=scrap-tool][data-v=""]')
+        r.click("[data-act=jr-page]")
+        audit(r, f"{size}, page settings")
+        close(r)
+        r.context.close()
+
+
 def main(b, store):
     which = [a for a in sys.argv[1:] if a != "shots"]
     for name, fn in SECTIONS:
@@ -366,6 +693,6 @@ def main(b, store):
         sys.exit(1)
 
 
-SECTIONS = [("icons", icons), ("invites", invites)]
+SECTIONS = [("icons", icons), ("invites", invites), ("book", book)]
 if __name__ == "__main__":
     run(main)

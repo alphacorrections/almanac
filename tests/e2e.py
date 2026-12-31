@@ -47,7 +47,28 @@ def quick(p, kind, words):
 
 
 def tab(p, name):
+    if p.query_selector(".book"):   # the open journal has the whole screen: close it first
+        p.click("[data-act=jr-shut]" if p.query_selector("[data-act=jr-shut]") else "[data-act=book-open]")
+        if p.query_selector("[data-act=jr-shut]"):
+            p.click("[data-act=jr-shut]")
+        p.wait_for_selector(".nav")
     p.click(f".t-{name}")
+
+
+def index(p, ms=15000):
+    """The journal, open on its index."""
+    if p.query_selector("[data-act=jr-index]"):
+        p.click("[data-act=jr-index]")
+    p.wait_for_selector('.book[data-at=index]', timeout=ms)
+    return True
+
+
+def todays(p):
+    """Today's page with the questions, made if it isn't there."""
+    index(p)
+    p.click("[data-act=jr-new]")
+    p.click('.ptile[data-v=""]')
+    p.wait_for_selector(".leafpage")
 
 
 def leaf(p, lid):
@@ -68,33 +89,37 @@ def save(p):
 AUDIT = """() => {
   const E = document.documentElement, w = innerWidth, out = [], lay = E.dataset.lay, fold = E.hasAttribute('data-fold');
   const band = E.hasAttribute('data-duo') && lay !== 'one' ? parseFloat(getComputedStyle(E).getPropertyValue('--top')) || 0 : 0;
+  const px = (n) => parseFloat(getComputedStyle(E).getPropertyValue(n)) || 0, sl = px('--safe-l'), sr = px('--safe-r'), mid = w / 2 + (sl - sr) / 2;   // on its side, one end is the clock's
   if (E.scrollWidth > w + 1) out.push('scrolls sideways: ' + E.scrollWidth + ' > ' + w);
   for (const el of document.querySelectorAll('button, input, select, textarea, a[href], label.filechip')) {
-    if (el.matches('.filechip input')) continue;   // the label around it is what gets tapped
+    if (el.matches('.filechip input, #box-edit')) continue;   // the label, or the text box, around it is what gets tapped
     const r = el.getBoundingClientRect(), st = getComputedStyle(el), row = el.closest('.swipe');
     if (row) { const q = row.getBoundingClientRect(); if (r.right > q.right + 1 || r.left < q.left - 1) continue; }   // swiped out of sight
     if (!r.width || !r.height || st.visibility === 'hidden') continue;
+    const lf = el.closest('.lf'); if (lf) { const q = lf.getBoundingClientRect(); if (r.top > q.bottom - 2 || r.bottom < q.top + 2) continue; }   // further down that page
     const fixed = !!el.closest('.nav, .sheet, #toast'), top = fixed ? r.top : r.top + scrollY, box = el.closest('.sheet');
     if (box && (r.bottom < box.getBoundingClientRect().top + 2 || r.top > innerHeight - 2)) continue;   // scrolled out of the sheet
     const name = (el.getAttribute('aria-label') || el.innerText || el.id || el.className).trim().replace(/\\s+/g, ' ').slice(0, 28);
     if ((r.right > w + 1 || r.left < -1) && !el.closest('.swipe')) out.push('off the side: ' + name);
     if (fold && !fixed && r.right > w - 84 + 2 && top < 245) out.push('in the clock pill corner: ' + name + ' at ' + Math.round(r.right) + ',' + Math.round(top));
     if (fold && box && Math.max(r.top, box.getBoundingClientRect().top) < 245 && r.right > w - 84) out.push('sheet control beside the pill: ' + name);
+    if ((sr && r.right > w - sr + 2 || sl && r.left < sl - 2) && !row) out.push('in the clock strip: ' + name);
     if (band && top < band - 1) out.push('in the top band, where taps do nothing: ' + name + ' at y ' + Math.round(top));
     if (E.hasAttribute('data-duoside') && fixed && r.right > w - 70 && r.top < 112) out.push('under the sideways clock pill: ' + name);
-    if (lay === 'two' && r.left < w / 2 - 6 && r.right > w / 2 + 6 && !el.closest('.squares')) out.push('across the fold: ' + name);
-    const small = Math.min(r.width, r.height) < 43.5 && !(el.type === 'checkbox' && el.closest('.check'));
+    if (lay === 'two' && r.left < mid - 6 && r.right > mid + 6 && !el.closest('.squares')) out.push('across the fold: ' + name);
+    const week = (sl || sr) && el.matches('.mdays button, .day') && r.width > 37;   // seven days across half a page on its side
+    const small = Math.min(r.width, r.height) < 43.5 && !week && !(el.type === 'checkbox' && el.closest('.check'));
     if (small) out.push('small tap target: ' + name + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
   }
   if (lay === 'two') for (const el of document.querySelectorAll('.ttl, .bubble, .todo, .card, .box, .leafpage, .quick, .jarcard, .job')) {
-    const r = el.getBoundingClientRect(); if (r.width && r.left < w / 2 - 6 && r.right > w / 2 + 6) out.push('block across the fold: ' + el.className);
+    const r = el.getBoundingClientRect(); if (r.width && r.left < mid - 6 && r.right > mid + 6) out.push('block across the fold: ' + el.className);
   }
   return out;
 }"""
 
 
 def audit(p, label):
-    p.evaluate("scrollTo(0, 0)")
+    p.evaluate("() => { scrollTo(0, 0); document.querySelectorAll('.lf').forEach((e) => { e.scrollTop = 0; }); }")
     bad = p.evaluate(AUDIT)
     ok(not bad and not p.errors, f"layout: {label}", "; ".join(bad[:6] + p.errors[:3]))
     del p.errors[:]
@@ -396,7 +421,8 @@ def journal(p):
     audit(p, "closed Duo, recovery code")
     snap(p, "26-journal-code")
     p.click("[data-act=code-done]")
-    p.click("[data-act=jr-today]")
+    ok(p.wait_for_selector(".jcover .plate") is not None, "then the journal's cover shows")
+    todays(p)
     p.fill('input[data-i="0"]', "Sun on the kitchen floor")
     p.fill("textarea.write", "Quiet day. Secretplumword stays between me and this page.")
     ok(see(p, "#jr-state", "Saved"), "the page saves itself", text(p, "#jr-state"))
@@ -409,8 +435,9 @@ def journal(p):
     pages = [r for r in rows if r["kind"] == "page"]
     blob = json.dumps(rows)
     ok(len(pages) == 1 and set(pages[0]["data"]) == {"l", "i", "c"} and "Secretplumword" not in blob and "kitchen floor" not in blob and "plum cake" not in blob, "what's stored on the phone is scrambled: no words from the page, no passphrase")
-    p.click("[data-act=jr-close]")
-    ok(see(p, ".diary", "Today"), "the page is listed by its day")
+    index(p)
+    ok(see(p, ".index", "Quiet day") and see(p, ".index", "Today"), "the index lists it by its first words and its day", text(p, ".index"))
+    audit(p, "closed Duo, journal index")
     p.click("[data-act=jr-lock]")
     ok(see(p, ".box", "Your journal is locked") and "Secretplumword" not in p.content(), "locking takes the words off the screen")
     snap(p, "28-journal-locked")
@@ -419,14 +446,13 @@ def journal(p):
     ok(see(p, ".err", "doesn’t open it", 15000), "the wrong passphrase doesn't open it")
     p.fill("#pw", "plum cake at midnight")
     p.click("form[data-form=unlock] .btn")
-    p.wait_for_selector(".diary", timeout=15000)
-    p.click(".diary button")
+    index(p)
+    p.click(".index button")
     ok("Secretplumword" in p.input_value("textarea.write") and p.input_value('input[data-i="0"]') == "Sun on the kitchen floor", "the right passphrase brings the page back")
-    p.click("[data-act=jr-close]")
     p.click("[data-act=jr-lock]")
     p.fill("#pw", code.lower().replace("-", " "))
     p.click("form[data-form=unlock] .btn")
-    ok(p.wait_for_selector(".diary", timeout=15000) is not None, "the recovery code opens it too, however it's typed")
+    ok(index(p), "the recovery code opens it too, however it's typed")
     p.reload()
     p.wait_for_selector(".nav")
     tab(p, "journal")
@@ -434,12 +460,12 @@ def journal(p):
     p.fill("#pw", "plum cake at midnight")
     p.check("input[name=stay]")
     p.click("form[data-form=unlock] .btn")
-    p.wait_for_selector(".diary", timeout=15000)
+    index(p)
     p.reload()
     p.wait_for_selector(".nav")
     tab(p, "journal")
-    ok(p.wait_for_selector(".diary", timeout=8000) is not None, "with Keep it open, it stays open on this phone")
-    p.click(".top [data-act=settings]")
+    ok(index(p, 8000), "with Keep it open, it stays open on this phone")
+    p.click(".bhead [data-act=settings]")
     p.click("[data-act=repass]")
     p.fill("#o1", "plum cake at midnight")
     p.fill("#n1", "seven small green frogs")
@@ -452,7 +478,7 @@ def journal(p):
     ok(see(p, ".err", "doesn’t open it", 15000), "the old passphrase stops working")
     p.fill("#pw", "seven small green frogs")
     p.click("form[data-form=unlock] .btn")
-    ok(p.wait_for_selector(".diary", timeout=15000) is not None, "the new one opens it")
+    ok(index(p), "the new one opens it")
     return code
 
 
@@ -500,8 +526,8 @@ def syncing(b, store, p):
     ok(see(q, ".box", "Your journal is locked"), "the journal arrives locked")
     q.fill("#pw", "seven small green frogs")
     q.click("form[data-form=unlock] .btn")
-    q.wait_for_selector(".diary", timeout=15000)
-    q.click(".diary button")
+    index(q)
+    q.click(".index button")
     ok("Secretplumword" in q.input_value("textarea.write"), "the same passphrase opens it on the second device")
     audit(q, "open Duo, journal page")
     snap(q, "40-open-journal", "open")
@@ -516,9 +542,9 @@ def syncing(b, store, p):
     ok(any(r["data"].get("title") == "Call mom tonight" for r in rows.values()), "an edit on one device reaches the server by itself")
     ok(sync_now(p) and see(p, ".todos", "Call mom tonight"), "and shows up on the other device", text(p, ".todos"))
     tab(p, "journal")
-    p.click(".diary button")
+    index(p)
+    p.click(".index button")
     ok("Added from the other device." in p.input_value("textarea.write"), "the journal page follows too")
-    p.click("[data-act=jr-close]")
 
     # ---- no signal
     store.down = True
@@ -558,7 +584,7 @@ def syncing(b, store, p):
     ok(len(q.query_selector_all(".card")) == 1 and "Call mom" not in json.dumps([r["data"] for r in store.rows.get(uid_of("fern@example.com"), {}).values()]), "and sees none of the first person's book")
     quick(q, "idea", "Fern's own idea")
     q.wait_for_timeout(2200)
-    ok(sync_now(p) and "Fern" not in p.content() and len(store.rows[uid_of("fern@example.com")]) >= 1, "and nothing of theirs reaches the first person")
+    ok(sync_now(p) and "Fern" not in text(p, "#app") and len(store.rows[uid_of("fern@example.com")]) >= 1, "and nothing of theirs reaches the first person")
     q.context.close()
 
 
@@ -586,8 +612,9 @@ def sizes(b, store):
         tab(ph, "journal")
         ph.fill("#pw", "seven small green frogs")
         ph.click("form[data-form=unlock] .btn")
-        ph.wait_for_selector(".diary", timeout=15000)
-        ph.click(".diary button")
+        index(ph)
+        audit(ph, f"{size}, journal index")
+        ph.click(".index button")
         audit(ph, f"{size}, journal page")
         snap(ph, f"50-{size}-journal", size)
         tab(ph, "today")
