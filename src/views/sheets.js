@@ -256,10 +256,10 @@ export const SHEETS = {
       ${tile("", '<i class="pg asky"><u></u><u></u><u></u><b></b></i>', mine ? `Open ${word} page` : `${word.replace(/^t/, "T")} questions`, mine ? "You’ve already started it." : "Three things, a question, and room to write, with a free page facing it.")}`;
   },
   jpage(x) {
-    const v = x.f;
+    const v = x.f, all = entries(), me = all.find((p) => p.id === x.id), long = me ? all.filter((p) => p.root === me.root).length * 2 : 2;
     return `<form data-form="jpage" class="stack">${bar("Page settings")}${f("f-title", "Title", x, "title", 'maxlength="80" placeholder="Beach day"')}${field("f-day", "Day", `<input id="f-day" name="day" type="date" value="${esc(v.day)}" max="${today()}" required>`)}
       <div class="field"><p class="lab">Paper on the free page</p><div class="chips papers">${Object.entries(PAPERS).map(([k, n]) => `<button type="button" class="chip plain" data-act="f" data-k="paper" data-v="${k}" aria-pressed="${(v.paper || "") === k}"><i class="pp-${k || "dots"}"></i>${n}</button>`).join("")}</div></div>
-      <div class="btns"><button class="btn">Save</button></div></form><hr>${x.sure ? `<div class="err"><p>This deletes both sides of this entry, on all your devices.</p><div class="btns">${btn("jr-delete", "Delete it")}${btn("leaf-sure", "Keep it", "quiet")}</div></div>` : `<div class="btns">${btn("leaf-sure", "Delete this entry", "quiet")}</div>`}`;
+      <div class="btns"><button class="btn">Save</button></div></form><hr><div class="btns">${btn("jr-more", "Add two more pages to this day", "line")}</div>${x.sure ? `<div class="err"><p>This deletes ${long > 2 ? `these two pages, on all your devices. The other ${long - 2} pages of this entry stay` : "both sides of this entry, on all your devices"}.</p><div class="btns">${btn("jr-delete", "Delete it")}${btn("leaf-sure", "Keep it", "quiet")}</div></div>` : `<div class="btns">${btn("leaf-sure", long > 2 ? "Delete these two pages" : "Delete this entry", "quiet")}</div>`}`;
   },
   cover(x) {
     const v = x.f, n = x.set || 0, c = { ...coverOf(), t: v.t || "Journal", c: v.c, p: v.p, s: v.s };

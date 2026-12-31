@@ -22,7 +22,17 @@ export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matche
 export function settle() { if (now) { const n = now; now = null; n(); } }
 
 const sides = () => { const all = [...document.querySelectorAll("#app .leaves > .lf")]; return all.length > 1 ? { left: all[0], right: all[1] } : { one: all[0] || null }; };
-const shot = (el) => el && { el, box: el.getBoundingClientRect(), top: el.scrollTop };
+/** The part of a page that scrolls. */
+const rolls = (el) => el.querySelector(".sheetbox") || el;
+const shot = (el) => el && { el, box: el.getBoundingClientRect(), top: rolls(el).scrollTop, tools: tools(el) };
+/** Closed, the Duo's tools lie on the page itself, so they go over with it. */
+function tools(el) {
+  const d = document.documentElement.hasAttribute("data-fold") && document.querySelector("#app .book .dock"); if (!d) return null;
+  const r = d.getBoundingClientRect(), b = el.getBoundingClientRect(), box = document.createElement("div"), c = d.cloneNode(true); box.dataset.side = d.parentElement.dataset.side || "w"; box.className = "toolpic"; c.style.cssText = "margin:0;width:100%;height:100%"; box.append(c);
+  Object.assign(box.style, { left: r.left - b.left + "px", top: r.top - b.top + (rolls(el) === el ? el.scrollTop : 0) + "px", width: r.width + "px", height: r.height + "px" }); return flat(box);
+}
+/** A page as a picture, with its tools if they lie on it. */
+const picture = (x, el) => { flat(el); if (x.tools) el.append(x.tools.cloneNode(true)); return el; };
 /** Makes a page a picture: it can't be tapped, found by a script, or read out. Text areas become plain text, which draws faster.
  *  Patterns keep their names, or crayon and glitter lines would vanish while the page turns. */
 function flat(el) {
@@ -30,8 +40,7 @@ function flat(el) {
     if (t === touched) continue; const d = document.createElement("div"); d.className = t.className; d.textContent = t.value || t.placeholder; if (!t.value) d.style.color = "var(--sub)";
     d.style.cssText += `;white-space:pre-wrap;height:${t.style.height || "auto"}`; t.replaceWith(d);
   }
-  for (const x of el.querySelectorAll(".frame, .tray")) if (!x.contains(touched)) x.remove();
-  for (const x of [el, ...el.querySelectorAll("*:not(pattern)")]) for (const a of ["id", "data-act", "data-key", "data-el", "data-grip", "for"]) x.removeAttribute(a);
+  for (const x of [el, ...el.querySelectorAll("*:not(pattern)")]) for (const a of ["id", "data-act", "data-key", "data-el", "data-twin", "data-grip", "for"]) x.removeAttribute(a);
   return el;
 }
 const copy = (el) => { const c = el.cloneNode(true), from = el.querySelectorAll("textarea, input"); c.querySelectorAll("textarea, input").forEach((t, i) => { if (t.nodeName === "TEXTAREA") t.value = from[i].value; else t.setAttribute("value", from[i].value); }); return c; };
@@ -40,18 +49,18 @@ function at(box, cls, inner) {
   const d = document.createElement("div"); d.className = cls; Object.assign(d.style, { left: box.left + "px", top: box.top + "px", width: box.width + "px", height: box.height + "px" });
   d.append(inner); return d;
 }
-const PLACED = ".el, .inks:not(.live) > g";
+const PLACED = ".el, .inks > g";
 /** Where everything placed by hand sits across the page, so each strip can leave out what it wouldn't show. Asked while the page is still in the book. */
 const spots = (x) => { if (x) x.spots = [...x.el.querySelectorAll(PLACED)].map((n) => { const b = n.getBoundingClientRect(); return [b.left - x.box.left - 8, b.right - x.box.left + 8]; }); return x; };
 const paper = (cls) => { const e = document.createElement("section"); e.className = `lf ${cls}`; return e; };
 /** One side of a sheet of paper, as n upright strips. The first is the one at the spine, and all of them start there: they're carried out to their places. x is the page to show, or nothing for blank paper. */
 function strips(x, box, n, right, z) {
-  const w = box.width / n, base = x ? flat(copy(x.el)) : null, out = [];
+  const w = box.width / n, base = x ? picture(x, copy(x.el)) : null, out = [];
   for (let i = 0; i < n; i++) {
     const from = right ? i * w : box.width - (i + 1) * w, page = base ? base.cloneNode(true) : paper(right ? "right" : "left blank"), s = document.createElement("div"), wide = w + (i < n - 1 ? 1.5 : 0);
     if (base && x.spots) [...page.querySelectorAll(PLACED)].forEach((q, k) => { const b = x.spots[k]; if (b && (b[1] < from - 2 || b[0] > from + w + 2)) q.remove(); });
     s.className = `strip${i === n - 1 ? (right ? " edge" : " edge other") : ""}`; Object.assign(s.style, { left: (right ? box.left : box.right - wide) + "px", top: box.top + "px", width: wide + "px", height: box.height + "px", zIndex: z(i), transformOrigin: `${right ? 0 : 100}% 50%` });
-    s.append(at({ left: right ? -from : -from + (wide - w), top: 0, width: box.width, height: box.height }, "sheetof", page)); if (x && x.top) s.top = [page, x.top]; out.push(s);
+    s.append(at({ left: right ? -from : -from + (wide - w), top: 0, width: box.width, height: box.height }, "sheetof", page)); if (x && x.top) s.top = [rolls(page), x.top]; out.push(s);
   }
   return out;
 }
@@ -95,14 +104,14 @@ export function turn(change, dir = 1, { cover = false, held = false, undo, leap 
       [dim, part === "all" ? [O(from ? DIM : 0), O(to ? DIM : 0)] : part === "first" ? [O(0), { ...O(DIM), offset: 0.5 }, O(DIM)] : [O(DIM), { ...O(DIM), offset: 0.5 }, O(0)]]);
   };
   const lay1 = old.one || old.right, turnTo = next.one || next.right, spread = !!(old.left || next.left), fade = !cover && !old.one !== !next.one, box = frameOf().getBoundingClientRect(), twin = old.one && spread ? copy(old.one.el) : null;
-  for (const x of was) flat(x.el); if (twin) flat(twin);
+  for (const x of was) picture(x, x.el); if (twin) picture(old.one, twin);
   if (fade) for (const x of was) rest(at(x.box, "sheetof", x.el));   // between one big page and a pair there's nothing to turn, so the old ones melt away
   else if (cover && spread) {
-    if (dir > 0) { leaf(at(old.right.box, "sheetof", old.right.el), "0%", 0, -90, "first"); leaf(half(frameOf(), box, flat(copy((next.one || next.left).el)), "left", next.one), "100%", 90, 0, "last"); }
-    else { rest(half(oldFrame, frameBox, lay1.el, "right", old.one)); leaf(half(oldFrame, frameBox, twin || old.left.el, "left", old.one), "100%", 0, 90, "first"); leaf(at(next.right.box, "sheetof", flat(copy(next.right.el))), "0%", -90, 0, "last"); }
+    if (dir > 0) { leaf(at(old.right.box, "sheetof", old.right.el), "0%", 0, -90, "first"); leaf(half(frameOf(), box, picture(next.one || next.left, copy((next.one || next.left).el)), "left", next.one), "100%", 90, 0, "last"); }
+    else { rest(half(oldFrame, frameBox, lay1.el, "right", old.one)); leaf(half(oldFrame, frameBox, twin || old.left.el, "left", old.one), "100%", 0, 90, "first"); leaf(at(next.right.box, "sheetof", picture(next.right, copy(next.right.el))), "0%", -90, 0, "last"); }
   } else if (one && cover) {
     if (dir > 0) leaf(at(lay1.box, "sheetof", lay1.el), "0%", 0, -90, "all");
-    else { const f = oldFrame; f.className = "leaves"; f.append(lay1.el); Object.assign(f.style, { margin: 0, width: "100%", height: "100%" }); rest(at(frameBox, "sheetof", f)); leaf(at(turnTo.box, "sheetof", flat(copy(turnTo.el))), "0%", -90, 0, "all"); }
+    else { const f = oldFrame; f.className = "leaves"; f.append(lay1.el); Object.assign(f.style, { margin: 0, width: "100%", height: "100%" }); rest(at(frameBox, "sheetof", f)); leaf(at(turnTo.box, "sheetof", picture(turnTo, copy(turnTo.el))), "0%", -90, 0, "all"); }
   } else {
     // front is the right-hand side of the sheet, back the left-hand side. Going back is the same turn played the other way.
     const go = dir > 0, front = go ? old.one || old.right : spots(next.one || next.right), back = one ? null : go ? spots(next.left) : old.left, flatOne = go ? old.left : old.one || old.right, turned = go ? front : back, boxR = front.box, boxL = back ? back.box : boxR;
@@ -122,13 +131,13 @@ export function turn(change, dir = 1, { cover = false, held = false, undo, leap 
   if (cover && spread && dir > 0) document.body.dataset.opening = "";   // the left half of the book isn't there until the cover lands on it
   if (cover && dir < 0) document.body.dataset.closing = "";   // and the closed book isn't, until it's shut
   document.body.append(air);
-  for (const x of was) if (x.top) { x.el.scrollTop = x.top; if (twin) twin.scrollTop = x.top; }
+  for (const x of was) if (x.top) { rolls(x.el).scrollTop = x.top; if (twin) rolls(twin).scrollTop = x.top; }
   for (const x of air.querySelectorAll(".strip")) if (x.top) x.top[0].scrollTop = x.top[1];
 
   const ms = fade ? 260 : cover ? 780 : (one ? 620 : 820) + (held ? 0 : (leap - 1) * 110); let runs = null, gone = false, at0 = 0, kept = true, land;
   const over = new Promise((yes) => { land = yes; });
   const done = () => {
-    if (gone) return; gone = true; if (now === done) now = null; if (!kept && undo) { undo(); const s = sides(); for (const k of ["left", "right", "one"]) if (s[k] && old[k]) s[k].scrollTop = old[k].top; }
+    if (gone) return; gone = true; if (now === done) now = null; if (!kept && undo) { undo(); const s = sides(); for (const k of ["left", "right", "one"]) if (s[k] && old[k]) rolls(s[k]).scrollTop = old[k].top; }
     (runs || []).forEach((r) => r.cancel()); delete document.body.dataset.opening; delete document.body.dataset.closing; air.remove(); land(kept);
   };
   now = done;

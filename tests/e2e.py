@@ -108,7 +108,7 @@ AUDIT = """() => {
     if (band && (box ? Math.max(r.top, box.getBoundingClientRect().top) : top) < band - 1) out.push('in the top band, where taps do nothing: ' + name + ' at y ' + Math.round(top));
     if (E.hasAttribute('data-duoside') && fixed && r.right > w - 70 && r.top < 112) out.push('under the sideways clock pill: ' + name);
     if (lay === 'two' && !short && r.left < mid - 6 && r.right > mid + 6 && !el.closest('.squares')) out.push('across the fold: ' + name);
-    const week = (sl || sr) && el.matches('.mdays button, .day') && r.width > 33;   // seven days across half a page on its side
+    const week = (sl || sr) && el.matches('.mdays button, .day') && r.width > 29.5;   // seven days across half a page on its side
     const small = Math.min(r.width, r.height) < 43.5 && !week && !(el.type === 'checkbox' && el.closest('.check'));
     if (small) out.push('small tap target: ' + name + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
   }

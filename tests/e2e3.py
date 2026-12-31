@@ -4,7 +4,7 @@ import json, os, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2e
 from e2e import audit, close, index, ok, see, snap, tab, text, todays, toast, uid_of
-from e2e2 import PASS, make_journal, photo_file, saved, start, tap, unlock
+from e2e2 import PASS, full_book, make_journal, photo_file, saved, start, tap, unlock
 from kit import APP, DAY, NIGHT, ROOT, SIZES, run
 
 
@@ -398,7 +398,7 @@ def book(b, store):
     snap(p, "131-cover")
     index(p)
     ok([x.strip() for x in p.locator(".index b").all_inner_texts()] == ["Beach day", "First page ever."] and p.locator(".index em").all_inner_texts() == ["4", "2"], "it opens to an index of the entries from before, with page numbers", text(p, ".index"))
-    ok(p.query_selector("[data-act=jr-new]") is not None and "New Entry" in text(p, ".newrow"), "and a New Entry button")
+    ok(p.query_selector("[data-act=jr-new]") is not None and "New Entry" in text(p, ".dock"), "and a New Entry button")
     p.click('.index [data-id="old-1"]')
     ok(p.input_value(".write") == "First page ever.\nIt rained." and p.input_value('input[data-i="2"]') == "Socks", "the oldest page has every word")
     p.click("[data-act=jr-index]")
@@ -431,7 +431,12 @@ def book(b, store):
     p.click('.ptile[data-v=free]')
     ok(see(p, ".hint", "This page is all yours") and "7" in text(p, ".bbar"), "a free page opens, on the next page of the book", text(p, ".bbar"))
     p.click("[data-act=scrap-tool][data-v=text]")
-    ok(p.evaluate("document.activeElement.id") == "box-edit", "Text puts a box down, ready to type in")
+    ok(see(p, ".aiming", "Tap where you want to write"), "Text asks where")
+    audit(p, "choosing where to write")
+    s0 = p.locator("#spage").bounding_box()
+    p.mouse.click(s0["x"] + 70, s0["y"] + 120)
+    r = p.locator("#box-edit").bounding_box()
+    ok(p.evaluate("document.activeElement.id") == "box-edit" and abs(r["x"] - s0["x"] - 70) < 6 and abs(r["y"] + r["height"] / 2 - s0["y"] - 120) < 9, "and the writing starts right there, ready to type", f"{r} {s0}")
     ok(p.evaluate("parseFloat(getComputedStyle(document.querySelector('#box-edit')).fontSize)") >= 16, "in letters big enough that an iPhone won't zoom in")
     p.keyboard.type("Plumwhisper: the water was freezing.")
     p.keyboard.press("Enter")
@@ -447,7 +452,7 @@ def book(b, store):
     drag(p, ".k-box", 60, 110)
     c = spot(p, ".k-box")
     ok(near(c, {**a, "x": a["x"] + 60 / unit, "y": a["y"] + 110 / unit}, 6), "it can be dragged straight away, without picking it first", f"{a} -> {c}")
-    ok(p.query_selector(".frame .grip.size") is not None and p.evaluate("(() => { const f = document.querySelector('.frame').getBoundingClientRect(), e = document.querySelector('.el.sel').getBoundingClientRect(); return Math.abs(f.left - e.left) < 1.5 && Math.abs(f.bottom - e.bottom) < 1.5; })()"), "with its handles around it")
+    ok(p.query_selector(".frame .grip.size") is not None and p.evaluate("(() => { const f = document.querySelector('.frame .edge').getBoundingClientRect(), e = document.querySelector('.el.sel').getBoundingClientRect(); return Math.abs(f.left - e.left) < 1.5 && Math.abs(f.bottom - e.bottom) < 1.5; })()"), "with its handles around it")
     snap(p, "135-picked")
     tl = (c["x"] - c["w"] / 2, c["y"] - c["h"] / 2)
     drag(p, None, 40, 70, ".grip.size")
@@ -474,6 +479,7 @@ def book(b, store):
     snap(p, "136-styled")
     p.click("[data-act=el-drop]")
     p.click("[data-act=scrap-tool][data-v=text]")
+    p.mouse.click(s0["x"] + 60, s0["y"] + 60)
     p.click("[data-act=el-drop]")
     ok(p.locator(".k-box").count() == 1, "a box left empty isn't kept")
 
@@ -497,9 +503,10 @@ def book(b, store):
     drag(p, ".k-photo", 0, 90)
     p.click("[data-act=scrap-tool][data-v=draw]")
     s0 = p.locator("#spage").bounding_box()
-    p.mouse.move(s0["x"] + 40, s0["y"] + s0["height"] - 40)
+    low = p.locator(".panel").bounding_box()["y"]
+    p.mouse.move(s0["x"] + 40, low - 40)
     p.mouse.down()
-    p.mouse.move(s0["x"] + 160, s0["y"] + s0["height"] - 60, steps=10)
+    p.mouse.move(s0["x"] + 160, low - 60, steps=10)
     p.mouse.up()
     audit(p, "drawing in the book")
     snap(p, "138-draw")
@@ -601,7 +608,7 @@ def book(b, store):
 
     # ---- the cover
     p.click("[data-act=jr-index]")
-    p.click(".bbar [data-act=jr-cover]")
+    p.click(".dock [data-act=jr-cover]")
     p.fill("#f-t", "Nanda’s book")
     p.click(".sheet [data-k=c][data-v=mint]")
     p.click(".sheet [data-k=p][data-v=dots]")
@@ -730,9 +737,11 @@ def book(b, store):
             r.click("[data-act=jr-over]")
         r.wait_for_selector("#spage")
         audit(r, f"{size}, free page")
-        fit = r.evaluate("(() => { const a = document.querySelector('#spage').getBoundingClientRect(), l = document.querySelector('.fpage').getBoundingClientRect(); return a.width > 150 && a.right <= l.right + 1 && a.bottom <= l.bottom + 1 && Math.abs(a.height / a.width - 1.3) < 0.03; })()")
-        ok(fit, f"{size}: the whole free page fits, at the right shape")
+        fit = r.evaluate("(() => { const a = document.querySelector('#spage').getBoundingClientRect(), l = document.querySelector('.fpage').getBoundingClientRect(); return a.width > 150 && a.right <= l.right + 1 && a.top <= l.top + 1 && a.bottom >= l.bottom - 1 && a.width >= l.width - 74; })()")
+        ok(fit, f"{size}: the free page is paper right to its edges")
         r.click("[data-act=scrap-tool][data-v=text]")
+        s0 = r.locator("#spage").bounding_box()
+        r.mouse.click(s0["x"] + 60, s0["y"] + 130)
         r.keyboard.type("Hello from " + size)
         audit(r, f"{size}, writing in a box")
         r.click(".panes [data-act=box-pane][data-v=back]")
@@ -926,6 +935,284 @@ def lively(b, store):
     r.context.close()
 
 
+class Fingers:
+    """Real touches, the way the phone sends them: the browser may scroll with them or take them back, as it would there."""
+    def __init__(self, p):
+        self.p, self.c = p, p.context.new_cdp_session(p)
+
+    def send(self, kind, *at):
+        self.c.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(at)]})
+        self.p.wait_for_timeout(12)
+
+    def drag(self, a, b, n=12, hold=0):
+        self.send("touchStart", a)
+        for k in range(1, n + 1):
+            self.send("touchMove", (a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n))
+        self.p.wait_for_timeout(hold)
+        self.send("touchEnd")
+        self.p.wait_for_timeout(60)
+
+    def pinch(self, at, wide, to, end=None, n=12):
+        """Two fingers, level with each other, going from wide apart to to."""
+        end = end or at
+        spot = lambda k: [(at[0] + (end[0] - at[0]) * k / n + s * (wide + (to - wide) * k / n) / 2, at[1] + (end[1] - at[1]) * k / n) for s in (-1, 1)]
+        self.send("touchStart", spot(0)[0])
+        self.send("touchStart", *spot(0))
+        for k in range(1, n + 1):
+            self.send("touchMove", *spot(k))
+        self.send("touchEnd")
+        self.p.wait_for_timeout(120)
+
+
+MID = "(e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }"
+# How far a thing is from the line of writing that starts with some words, in parts of the page's width.
+BESIDE = """([sel, words]) => { const t = document.querySelector('textarea.write'), i = t.value.indexOf(words), g = document.createElement('div'), st = getComputedStyle(t); for (const k of ['font', 'lineHeight', 'letterSpacing', 'padding', 'border', 'boxSizing']) g.style[k] = st[k];
+  Object.assign(g.style, { position: 'fixed', left: 0, top: 0, visibility: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', width: t.offsetWidth + 'px' }); g.innerHTML = '<span></span><b></b>'; g.firstChild.textContent = t.value.slice(0, i); g.lastChild.textContent = '|'; document.body.append(g);
+  const y = g.lastChild.getBoundingClientRect().top + t.getBoundingClientRect().top; g.remove(); const r = document.querySelector(sel).getBoundingClientRect(), w = document.querySelector('.spage').clientWidth; return (r.y + r.height / 2 - y) / w; }"""
+
+
+def anywhere(b, store):
+    """Both pages are free: things go on either, over the fold, and stay by the words they were put next to. And one day can take more pages."""
+    you = "anywhere@example.com"
+    p = start(b, email=you)
+    make_journal(p)
+    todays(p)
+    lines = ["First we drove up north and it took all morning because of the snow on the road.", "Then lunch at the place with the red door, and the soup was so good I had two.", "Zebra crossing was the funniest part of the day."]
+    p.fill("textarea.write", "\n".join(lines))
+    f = Fingers(p)
+    mid = lambda q, sel: q.eval_on_selector(sel, MID)
+
+    # ---- the writing side, on a closed phone
+    ok(p.query_selector("#spage") is None and p.locator(".dock [data-act=scrap-tool]").count() == 4, "the tools are there on the writing page too")
+    p.click("[data-act=scrap-tool][data-v=sticker]")
+    p.click(".stickers [data-s=heart]")
+    ok(p.query_selector("#wpage .k-sticker.sel") is not None, "a sticker goes on the writing page")
+    audit(p, "closed, a sticker picked on the writing page")
+    a = mid(p, ".k-sticker")
+    y = p.evaluate("(() => { const r = document.querySelector('textarea.write').getBoundingClientRect(); return r.y; })()")
+    f.drag(a, (330, a[1] - 60))
+    c = mid(p, ".k-sticker")
+    ok(abs(c[0] - 330) < 3 and abs(c[1] - a[1] + 60) < 3, "and drags with a real finger", f"{a} {c}")
+    # put it beside the line about the zebra
+    f.drag(mid(p, ".k-sticker"), (300, 430))
+    p.evaluate("document.querySelector('.lf.flow').scrollTop = 190")
+    p.wait_for_timeout(80)
+    x, y = mid(p, ".k-sticker")
+    f.drag((x, y), (300, y - p.evaluate(BESIDE, [".k-sticker", "Zebra"]) * 450 + 12))
+    near = p.evaluate(BESIDE, [".k-sticker", "Zebra"])
+    ok(abs(near) < 0.08, "it goes beside a line of the writing", str(near))
+    p.mouse.click(60, 300)   # the words under everything can still be reached
+    p.evaluate("(() => { const t = document.querySelector('textarea.write'); t.focus(); t.setSelectionRange(0, 0); })()")
+    ok(p.evaluate("document.activeElement.classList.contains('write')"), "the writing under it still works")
+    p.keyboard.type("Woke up early.\n\n\n")
+    ok(abs(p.evaluate(BESIDE, [".k-sticker", "Zebra"]) - near) < 0.012, "writing more above it moves it down with its line", f"{near} {p.evaluate(BESIDE, ['.k-sticker', 'Zebra'])}")
+    p.evaluate("(() => { const t = document.querySelector('textarea.write'); t.setSelectionRange(0, 17); })()")
+    p.keyboard.press("Delete")
+    ok(abs(p.evaluate(BESIDE, [".k-sticker", "Zebra"]) - near) < 0.012, "and taking it out moves it back")
+    p.click("[data-act=scrap-tool][data-v=text]")
+    p.evaluate("document.querySelector('.lf.flow').scrollTop = 0")
+    r = p.locator("textarea.write").bounding_box()
+    p.touchscreen.tap(120, r["y"] + 30)
+    ok(p.evaluate("document.activeElement.id") == "box-edit" and p.query_selector("#wpage .k-box") is not None, "words can go right on top of the writing")
+    p.keyboard.type("oh yes")
+    snap(p, "160-on-the-words")
+    p.click("[data-act=el-drop]")
+    p.click("[data-act=scrap-tool][data-v=draw]")
+    f.drag((60, 110), (300, 130))
+    ok(p.locator("#wpage .inks g[data-key] path").count() == 1 and not p.query_selector(".panel"), "a line can be drawn there, and the pens get out of the way")
+    p.click("[data-act=pens]")
+    ok(p.query_selector(".panel .pens") is not None, "until they're asked for")
+    p.click('[data-act=scrap-tool][data-v=""]')
+    ok(saved(p) and e2e.sync_now(p), "it saves and syncs")
+
+    # ---- the same page, open
+    q = start(b, "open", email=you)
+    unlock(q)
+    q.click(".index [data-act=jr-open]")
+    q.wait_for_selector("#wpage .k-sticker")
+    ok(abs(q.evaluate(BESIDE, [".k-sticker", "Zebra"]) - near) < 0.012, "on a screen where the words wrap differently, it's still beside the same line", f"{near} {q.evaluate(BESIDE, ['.k-sticker', 'Zebra'])}")
+    audit(q, "open, both pages in use")
+    snap(q, "161-open-words", "open")
+    g = Fingers(q)
+    heart = q.get_attribute(".k-sticker", "data-el")
+    H = f'[data-el="{heart}"]'
+    g.drag(mid(q, H), (500, 600))
+    ok(q.query_selector(f"#spage {H}") is not None and abs(mid(q, H)[0] - 500) < 2, "it can be carried across the fold", str(mid(q, H)))
+    g.drag(mid(q, H), (330, 640))
+    tw = f'[data-twin="{heart}"]'
+    a, c = mid(q, H), mid(q, tw)
+    ok(abs(a[0] - c[0]) < 1.5 and abs(a[1] - c[1]) < 1.5 and abs(a[0] - 330) < 2, "and left lying over it, on both pages", f"{a} {c}")
+    snap(q, "162-over-the-fold", "open")
+    q.mouse.click(560, 300)
+    a = mid(q, H)
+    q.evaluate("document.querySelector('#wpage').style.height = '1400px'; document.querySelector('.lf.flow').scrollTop = 90")
+    q.wait_for_timeout(80)
+    a, c = mid(q, H), mid(q, tw)
+    ok(abs(a[1] - c[1]) < 1.5, "the halves stay together when one page is scrolled", f"{a} {c}")
+    q.evaluate("document.querySelector('.lf.flow').scrollTop = 0")
+    q.click("[data-act=scrap-tool][data-v=draw]")
+    n = q.locator("#wpage .inks > g").count(), q.locator("#spage .inks > g").count()
+    g.drag((150, 760), (540, 700))
+    ok((q.locator("#wpage .inks > g").count(), q.locator("#spage .inks > g").count()) == (n[0] + 1, n[1] + 1), "a line can be drawn across the fold")
+    snap(q, "163-drawn-across", "open")
+    q.click("[data-act=scrap-tool][data-v=erase]")
+    q.wait_for_timeout(50)
+    g.drag((520, 640), (520, 760))
+    ok((q.locator("#wpage .inks > g").count(), q.locator("#spage .inks > g").count()) == n, "and rubbed out from either side")
+    q.click("[data-act=ink-undo]")
+    q.click('[data-act=scrap-tool][data-v=""]')
+    ok(saved(q) and e2e.sync_now(q), "saved again")
+    tab(q, "journal")
+    index(q)
+    q.click(".index [data-act=jr-open]")
+    q.wait_for_selector("#wpage .el")
+
+    # ---- back on the closed one
+    ok(e2e.sync_now(p), "the closed phone catches up")
+    tab(p, "journal")
+    index(p)
+    p.click(".index [data-act=jr-open]")
+    p.wait_for_selector("#wpage .el", timeout=8000)
+    snap(p, "164-half-of-it")
+    p.click("[data-act=jr-over]")
+    p.wait_for_selector("#spage")
+    E = f"#spage {H}, #spage {tw}"
+    ok(p.query_selector(E) is not None and p.locator("#spage .inks > g").count() == 1, "the other halves are on the next page")
+    # a page that's longer than the screen
+    p.evaluate("document.querySelector('.sheetbox').scrollTop = 150")
+    p.wait_for_timeout(60)
+    top = p.evaluate("(() => { const s = document.querySelector('.sheetbox'); return [s.scrollTop, s.scrollHeight]; })()")
+    x, y0 = mid(p, E)
+    x += 12   # the part of it that shows
+    f.send("touchStart", (x, y0))
+    for k in range(1, 9):
+        f.send("touchMove", (x + (150 - x) * k / 8, y0 + (596 - y0) * k / 8))
+    for k in range(110):
+        f.send("touchMove", (150, 596 + k % 2))
+    f.send("touchEnd")
+    p.wait_for_timeout(150)
+    s = p.evaluate("(() => { const s = document.querySelector('.sheetbox'); return [s.scrollTop, s.scrollHeight, s.clientHeight]; })()")
+    ok(s[1] > top[1] + 20 and s[0] > top[0], "held at the bottom, the page scrolls and gets longer", f"{top} {s}")
+    ok(p.query_selector(".frame") is not None and p.evaluate("(() => { const a = document.querySelector('.grip.size').getBoundingClientRect(), b = document.querySelector('.desk').getBoundingClientRect(); return a.bottom <= b.bottom + 1 && a.right <= b.right + 1; })()"), "with its handles still in reach")
+    p.mouse.click(60, 200)
+    was = p.evaluate("document.querySelector('.sheetbox').scrollTop")
+    f.drag((60, 200), (60, 330))
+    ok(p.evaluate("document.querySelector('.sheetbox').scrollTop") < was - 60, "and a finger on the paper scrolls it", f"{was} {p.evaluate('document.querySelector(`.sheetbox`).scrollTop')}")
+    ok(not p.errors and not q.errors, "no errors along the way", str(p.errors[:3] + q.errors[:3]))
+
+    # ---- more pages for the same day
+    pages = lambda z: text(z, ".bbar .nos") if z.query_selector(".bbar .nos") else text(z, ".bbar")
+    q.click("[data-act=jr-more]")
+    ok("continued" in text(q, ".dayline") and q.get_attribute("textarea.write", "placeholder") == "Keep going" and not q.query_selector(".good"), "More pages adds two more to the same day", text(q, ".dayline"))
+    audit(q, "open, more pages")
+    q.fill("textarea.write", "The second part of the day.")
+    snap(q, "165-more-pages", "open")
+    q.click("[data-act=jr-more]")
+    q.fill("textarea.write", "And a third part.")
+    ok(all(n in text(q, ".bbar") for n in ("6", "7")), "as many times as it takes", text(q, ".bbar"))
+    ok(saved(q), "saved")
+    q.click("[data-act=jr-index]")
+    ok(q.locator(".index li").count() == 1 and "6 pages" in text(q, ".index li") and "First we drove" in text(q, ".index li"), "the index has one line for the day", text(q, ".index"))
+    snap(q, "166-one-line", "open")
+    q.click(".index [data-act=jr-open]")
+    q.click('[data-act=jr-turn][data-n="1"]')
+    ok(q.input_value("textarea.write") == "The second part of the day.", "they come one after the other")
+    q.click('[data-act=jr-turn][data-n="1"]')
+    ok(q.input_value("textarea.write") == "And a third part.", "in the order they were added")
+    q.click('[data-act=jr-turn][data-n="-1"]')
+    q.click("[data-act=jr-more]")
+    q.fill("textarea.write", "Squeezed in between.")
+    q.click('[data-act=jr-turn][data-n="1"]')
+    ok(q.input_value("textarea.write") == "And a third part.", "new ones go right behind the ones that are open", q.input_value("textarea.write"))
+    for _ in range(3):
+        q.click('[data-act=jr-turn][data-n="-1"]')
+    q.click("[data-act=jr-page]")
+    audit(q, "open, page settings for a longer entry")
+    q.click("[data-act=leaf-sure]")
+    ok("other 6 pages" in text(q, ".sheet .err"), "deleting says what stays", text(q, ".sheet .err"))
+    q.click("[data-act=jr-delete]")
+    ok(q.locator(".index li").count() == 1 and "6 pages" in text(q, ".index li") and "second part" in text(q, ".index li"), "and the rest stay together", text(q, ".index"))
+    q.click("#toast [data-act=undo]")
+    ok(see(q, ".index li", "8 pages"), "Undo brings the first two back")
+    ok(e2e.sync_now(q) and e2e.sync_now(p), "it syncs")
+    tab(p, "journal")
+    index(p)
+    ok(see(p, ".index li", "8 pages") and p.locator(".index li").count() == 1, "and the other phone has them all", text(p, ".index"))
+    ok(not q.errors and not p.errors, "no errors along the way", str(p.errors[:3] + q.errors[:3]))
+    q.context.close()
+    p.context.close()
+
+
+HERE = "([x, y]) => { const r = document.querySelector('.leaves').getBoundingClientRect(), z = parseFloat(document.querySelector('.desk').style.getPropertyValue('--z')) || 1; return [(x - r.x) / z, (y - r.y) / z, z]; }"
+
+
+def zoomed(b, store):
+    """Two fingers on the paper: closer in for small writing, and back out to the whole page."""
+    you = "zoom@example.com"
+    full_book(store, you)
+    for size in ("fold", "open", "side", "iphone", "iphone-side"):
+        p = start(b, size, email=you)
+        unlock(p)
+        p.click('.index [data-id="bare-1"]')
+        if p.query_selector("[data-act=jr-over]"):
+            p.click("[data-act=jr-over]")
+        p.wait_for_selector("#spage .el")
+        f = Fingers(p)
+        s = p.locator("#spage .things").bounding_box()
+        at = (s["x"] + s["width"] * 0.55, s["y"] + s["width"] * 0.27)   # bare paper
+        was = p.evaluate(HERE, at)
+        whole = p.locator("#spage").bounding_box()
+        f.pinch(at, 60, 180)
+        now = p.evaluate(HERE, at)
+        ok(2.7 < now[2] < 3.3 and abs(now[0] - was[0]) < 1.5 and abs(now[1] - was[1]) < 1.5, f"{size}: two fingers zoom in, and what's under them stays there", f"{was} {now}")
+        ok(p.query_selector("[data-act=jr-fit]") is not None, f"{size}: with a way back")
+        audit(p, f"{size}, zoomed in") if size in ("fold", "iphone") else None
+        x0 = p.evaluate("[document.querySelector('.desk').scrollLeft, document.querySelector('.desk').scrollTop]")
+        f.drag(at, (at[0] - 70, at[1]))
+        f.drag((at[0], at[1] + 30), (at[0], at[1] - 40))
+        x1 = p.evaluate("[document.querySelector('.desk').scrollLeft, document.querySelector('.desk').scrollTop]")
+        ok(x1[0] > x0[0] + 20 and x1[1] > x0[1] + 15 and p.locator(".turning").count() == 0, f"{size}: one finger moves around the page instead of turning it", f"{x0} {x1}")
+        p.click("[data-act=scrap-tool][data-v=text]")
+        v = p.evaluate("(() => { const d = document.querySelector('.desk').getBoundingClientRect(), s = document.querySelector('#spage').getBoundingClientRect(); return [Math.max(d.left, s.left), Math.max(d.top, 84), Math.min(d.right, s.right), d.bottom]; })()")
+        spot = (v[0] + 40, v[1] + 50)
+        p.touchscreen.tap(*spot)
+        p.keyboard.type("tiny")
+        r = p.locator("#box-edit").bounding_box()
+        size_on = p.evaluate("(() => { const t = document.querySelector('.editing .tx'); return parseFloat(getComputedStyle(t).fontSize); })()")
+        ok(abs(r["x"] - spot[0]) < 12 and abs(r["y"] + r["height"] / 2 - spot[1]) < 14 and size_on < 8, f"{size}: words start where the finger was, and are small on the page", f"{spot} {r} {size_on}")
+        snap(p, f"170-{size}-tiny", size)
+        p.click("[data-act=el-drop]")
+        p.click("[data-act=scrap-tool][data-v=draw]")
+        p.click("[data-act=pens]")
+        n = p.locator("#spage .inks > g").count()
+        a, c = (spot[0] + 10, spot[1] + 50), (spot[0] + 110, spot[1] + 70)
+        f.drag(a, c)
+        g = p.evaluate("(() => { const l = [...document.querySelectorAll('#spage .inks > g')].pop(), r = l.getBoundingClientRect(); return [r.x, r.y, r.right, r.bottom, l.style.transform]; })()")
+        ok(p.locator("#spage .inks > g").count() == n + 1 and abs(g[0] - a[0]) < 6 and abs(g[2] - c[0]) < 6 and abs(g[1] - a[1]) < 6 and "scale" in g[4], f"{size}: a line lands under the finger, drawn finer", f"{g} {a} {c}")
+        z0 = p.evaluate(HERE, a)
+        f.pinch((spot[0] + 60, spot[1] + 40), 90, 91, (spot[0] + 90, spot[1] + 70))
+        z1 = p.evaluate(HERE, (a[0] + 30, a[1] + 30))
+        ok(p.locator("#spage .inks > g").count() == n + 1 and abs(z1[2] - z0[2]) < 0.01, f"{size}: while drawing, two fingers move the page and leave no mark", f"{z0} {z1}")
+        p.click('[data-act=scrap-tool][data-v=""]')
+        p.wait_for_timeout(50)
+        f.pinch((spot[0] + 110, spot[1] + 130), 200, 40)
+        end = p.locator("#spage").bounding_box()
+        ok(not p.query_selector("[data-zoom]") and all(abs(end[k] - whole[k]) < 1 for k in ("x", "width")), f"{size}: pinching out fits the page to the screen again", f"{whole} {end}")
+        w = p.evaluate("(() => { const b = [...document.querySelectorAll('.k-box')].pop(); return b.getBoundingClientRect().height; })()")
+        ok(w < 16, f"{size}: and the words are tiny on it", str(w))
+        snap(p, f"171-{size}-whole", size)
+        p.evaluate("document.querySelector('.sheetbox').scrollTop = 0")
+        f.pinch(at, 60, 150)
+        p.click("[data-act=jr-fit]")
+        ok(not p.query_selector("[data-zoom]"), f"{size}: so does Fit page")
+        p.evaluate("document.querySelector('.sheetbox').scrollTop = 0")
+        f.pinch(at, 60, 150)
+        p.click('[data-act=jr-turn][data-n="1"]')
+        p.wait_for_function("document.querySelector('.leaves').textContent.includes('Beach')")
+        ok(not p.query_selector("[data-zoom]") and not p.errors, f"{size}: turning the page goes back to the whole page", str(p.errors[:3]))
+        p.context.close()
+
+
 def main(b, store):
     which = [a for a in sys.argv[1:] if a != "shots"]
     for name, fn in SECTIONS:
@@ -937,6 +1224,6 @@ def main(b, store):
         sys.exit(1)
 
 
-SECTIONS = [("icons", icons), ("invites", invites), ("book", book), ("lively", lively)]
+SECTIONS = [("icons", icons), ("invites", invites), ("book", book), ("lively", lively), ("anywhere", anywhere), ("zoomed", zoomed)]
 if __name__ == "__main__":
     run(main)

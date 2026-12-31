@@ -13,7 +13,7 @@ import { check, contextOf, readReply } from "./paige.js";
 import { remindOf } from "./nudges.js";
 import { PUSH } from "./push.js";
 import { addBlob, readBlob, tidy } from "./blobs.js";
-import { LETTERS, SIZES, TAPES, firstEmoji, sizeOf } from "./views/scrap.js";
+import { LETTERS, SIZES, TAPES, firstEmoji, pageOf, sizeOf } from "./views/scrap.js";
 import { coverOf, entries } from "./views/book.js";
 import { settle, still, turn } from "./flip.js";
 import { STICKERS } from "./views/stickers.js";
@@ -29,7 +29,8 @@ import { cheer } from "./lookback.js";
 import { burstAt, coinIn, enter, hop, land, peel, rise, rows, shower, sink, slide, stick } from "./flair.js";
 import { colorIn, watchCrayon } from "./crayon.js";
 import { DRAG, watchDrag } from "./drag.js";
-import { HELD, clamp, frame, nodeOf, place, turned, units, watchHands } from "./hands.js";
+import { HELD, setZoom, turned, watchHands } from "./hands.js";
+import { clamp, fitPages, followText, geo, nodeOf, place, putAt, r1, reveal, sheetOf, spotOf, windowOf } from "./surface.js";
 import { todayView } from "./views/today.js";
 import { calendarView } from "./views/calendar.js";
 import { didsOf, milesNow, pagesView } from "./views/pages.js";
@@ -52,7 +53,7 @@ function render() {
     : lay === "one" ? `${head}<div class="pane">${v.left}</div>${v.right ? `<div class="pane">${v.right}</div>` : ""}`
     : `<div class="spread"><div class="pane">${head}${v.left}</div><div class="pane">${v.right}</div></div>`;
   document.documentElement.toggleAttribute("data-book", !!v.book);
-  if (v.book) { morph($("#app"), v.book + (notes.length ? `<div class="notes afloat" data-key="afloat">${notes.join("")}</div>` : "")); S.popped = ""; grow(); clearPill(); fitBox(); frame(); loadPics(); if (S.sheet) drawSheet(); return; }
+  if (v.book) { morph($("#app"), v.book + (notes.length ? `<div class="notes afloat" data-key="afloat">${notes.join("")}</div>` : "")); S.popped = ""; grow(); clearPill(); fitBox(); fitPages(); loadPics(); if (S.sheet) drawSheet(); return; }
   const where = [S.tab, S.leaf, S.mode, lay].join(), was = rows.look(where);
   const tab = ([id, icon, name]) => `<button type="button" class="tab t-${id}" data-act="tab" data-tab="${id}"${S.tab === id ? ' aria-current="page"' : ""}><span>${ic(icon, 21)}${id === "today" && S.tab !== id && invitesWaiting().length ? '<i class="spotdot"></i>' : ""}</span>${name}</button>`;
   morph($("#app"), `<main class="page ${v.cls || ""}" data-key="${S.tab}${S.leaf && S.tab === "pages" ? S.leaf : ""}">${body}</main>
@@ -63,7 +64,7 @@ function render() {
 /** Closed Duo: a block that would start just above the bottom of the clock pill starts below it instead, at full width. */
 function clearPill() {
   if (!document.documentElement.hasAttribute("data-fold")) return;
-  const lf = $(".book .lf.flow"); if (lf) { const top = lf.getBoundingClientRect().top - lf.scrollTop; for (const el of lf.querySelectorAll(":scope > *, .leafpage > *, .ixm")) { const y = el.getBoundingClientRect().top + lf.scrollTop; if (y >= 250 || top > 250) break; if (y > 204) el.classList.add("under"); } return; }
+  const lf = $(".book .lf.flow"); if (lf) { const top = lf.getBoundingClientRect().top - lf.scrollTop; for (const el of lf.querySelectorAll(":scope > :not(.spage), .leafpage > *, .ixm")) { const y = el.getBoundingClientRect().top + lf.scrollTop; if (y >= 250 || top > 250) break; if (y > 204) el.classList.add("under"); } return; }
   for (const el of document.querySelectorAll(".page > *, :is(.pane, .full, .notes, .group, .todos, .jobs, .jarlist, .leafpage) > *")) {
     const y = el.getBoundingClientRect().top + scrollY + (frozen || 0);
     if (y >= 250) break;
@@ -211,11 +212,11 @@ function jrSave() {
 function jrDrop() { const p = jr.pages.get(jr.open); if (p && p.fresh && !p.dirty) jr.pages.delete(jr.open); } // opened but never written in
 /** Goes somewhere in the book, as a page turn. to = { at, open, side }. With held, a finger carries the page and may put it back. */
 function bookTo(to, dir, more = {}) {
-  boxDone(); jrSave(); clearTimeout(jr.timer); const was = { at: jr.at, open: jr.open, side: jr.side }, page = jr.pages.get(jr.open), past = A.past;
+  boxDone(); if (jr.z > 1) { jr.z = 1; render(); } jrSave(); clearTimeout(jr.timer); const was = { at: jr.at, open: jr.open, side: jr.side }, page = jr.pages.get(jr.open), past = A.past;
   const undo = () => { if (page && !jr.pages.has(was.open)) jr.pages.set(was.open, page); Object.assign(jr, was); A.past = past; render(); };
   const far = Math.abs((to.at === "page" ? placeOf(to.open) : -1) - (was.at === "page" ? placeOf(was.open) : -1)), leap = far > 7 ? 4 : far > 2 ? 3 : Math.max(1, far);   // a jump takes a few pages with it
   return turn(() => {
-    if (to.open !== jr.open) { jrDrop(); jr.state = ""; } Object.assign(jr, { open: null, side: "w" }, to); A.sel = A.tool = null; A.edit = false; A.past = []; render(); topOf();
+    if (to.open !== jr.open) { jrDrop(); jr.state = ""; } Object.assign(jr, { open: null, side: "w" }, to); A.sel = A.tool = null; A.side = "f"; A.edit = false; A.past = []; render(); topOf();
   }, dir, { leap, ...more, undo });
 }
 /** Where turning one page leads from here, or nothing at either end of the book. */
@@ -240,7 +241,7 @@ function jrMake(day, kind = "") {
 function jrStart(day) { const old = entries().find((p) => p.day === day && p.kind !== "free"); return jrOpen(old ? old.id : jrMake(day)); }
 /** Takes the journal off the shelf: the cover shows for a moment, then it opens on the index or on one day's page. */
 function bookIn(day) {
-  if (S.tab !== "journal") S.from = S.tab; S.tab = "journal"; S.leaf = null; settle(); jrDrop(); Object.assign(jr, { at: "cover", open: null, side: "w", want: day || "", big: !!ui.big }); A.sel = A.tool = null; A.edit = false; A.past = [];
+  if (S.tab !== "journal") S.from = S.tab; S.tab = "journal"; S.leaf = null; settle(); jrDrop(); Object.assign(jr, { at: "cover", open: null, side: "w", want: day || "", big: !!ui.big, z: 1 }); A.sel = A.tool = null; A.edit = false; A.past = [];
   render(); topOf(); clearTimeout(jr.timer); jr.timer = setTimeout(bookOpen, still() ? 350 : 520);
 }
 function bookOpen() { clearTimeout(jr.timer); if (jr.at !== "cover" || S.tab !== "journal" || !isOpen()) return; const day = jr.want; jr.want = ""; if (day) return jrStart(day); return bookTo({ at: "index" }, 1, { cover: true }); }
@@ -249,7 +250,7 @@ async function bookShut() { const to = VIEWS[S.from] && S.from !== "journal" ? S
 function jrFor(day) { if (S.sheet) close(); if (isOpen() && !jr.code) return S.tab === "journal" && jr.at !== "cover" ? jrStart(day) : bookIn(day); if (S.tab !== "journal") S.from = S.tab; S.tab = "journal"; S.leaf = null; jr.want = day; render(); topOf(); }
 function jrWant() { if (isOpen() && !jr.code && S.tab === "journal") bookIn(jr.want); else render(); }
 async function jrLock(quiet) {
-  boxDone(); await jrSave(); settle(); clearTimeout(jr.timer); jr.keys = {}; jr.pages = new Map(); jr.mine = new Map(); jr.open = null; jr.at = "index"; A.past = []; A.recent = []; jr.state = ""; jr.err = ""; jr.code = ""; dropPics();
+  boxDone(); await jrSave(); settle(); clearTimeout(jr.timer); jr.keys = {}; jr.pages = new Map(); jr.mine = new Map(); jr.open = null; jr.at = "index"; jr.z = 1; A.past = []; A.recent = []; jr.state = ""; jr.err = ""; jr.code = ""; dropPics();
   if (ui.stay) { ui.stay = false; saveUi(); } keyRing.clear().catch(() => {}); render(); if (!quiet) toast("Locked");
 }
 async function jrStay() { if (!ui.stay || isOpen()) return; for (const l of locks()) { try { const k = await keyRing.get(l.id); if (k) jr.keys[l.id] = k; } catch (e) { /* ask for the passphrase instead */ } } if (isOpen()) { readPages(); if (S.tab === "journal" && !jr.code) bookIn(jr.want); else render(); } }
@@ -260,30 +261,41 @@ async function busy(x, fn) { x.busy = true; render(); await new Promise((r) => r
 const A = jr.art, cur = () => { const p = jr.at === "page" ? jr.pages.get(jr.open) : null; if (p && !p.art) p.art = []; return p; };
 const picked = () => { const p = cur(); return (p && p.art.find((e) => e.id === A.sel && e.k !== "ink")) || null; };
 function photosOf(p) { return new Set((p.art || []).filter((e) => e.k === "photo").map((e) => e.b)); }
+const letters = (e, by) => r1(clamp((e.s || LETTERS[2]) * by, Math.min(LETTERS[0] / jr.z, e.s || LETTERS[2]), LETTERS[1]));
 function artEdit(p) { jrEdit(p); render(); }
 /** Remembers how the page looks, so Undo can bring it back. Called before anything on it changes. */
 const before = (p) => { const now = JSON.stringify(p.art); if (A.past[A.past.length - 1] !== now) A.past = [...A.past.slice(-29), now]; };
 const full = (p) => JSON.stringify(p.art).length > 120000;
-/** Where there's the most room for something new, starting from the upper middle. Something nearly as big as the page, like a frame, doesn't count as in the way. */
-function room(p, w, h) {
-  const boxes = p.art.filter((e) => e.k !== "ink").map((e) => { const n = nodeOf(e.id), u = units(), t = n ? n.offsetHeight / u : e.w || 200, s = n ? n.offsetWidth / u : e.w || 200; return [e.x - s / 2, e.y - t / 2, e.x + s / 2, e.y + t / 2, s * t]; }).filter((b) => b[4] < 650000);
-  let best = null, least = Infinity;
-  for (let y = Math.max(230, h / 2 + 125); y <= Math.min(1130, 1260 - h / 2); y += 90) for (const x of [500, 270, 730]) {
-    if (x !== 500 && (x - w / 2 < 10 || x + w / 2 > 990)) continue; const l = x - w / 2, t = y - h / 2, over = boxes.reduce((a, b) => a + Math.max(0, Math.min(l + w, b[2]) - Math.max(l, b[0])) * Math.max(0, Math.min(t + h, b[3]) - Math.max(t, b[1])), 0), cost = over / (w * h) + Math.hypot((x - 500) * 0.8, y - 420) / 2400;
-    if (cost < least) { least = cost; best = { x, y: Math.round(y) }; }
+/** Where there's the most room for something new, in the part of the page that shows. w and h are in pixels. Something nearly as big as the page, like a frame, doesn't count as in the way. */
+function room(k, w, h) {
+  const v = windowOf(k); if (!v) return null; const boxes = [], see = (n, much) => { const r = n.getBoundingClientRect(); if (r.width * r.height < (v.right - v.left) ** 2 * 0.65 || much < 1) boxes.push([r.left, r.top, r.right, r.bottom, much]); };
+  for (const n of sheetOf(k).querySelectorAll(".things > *")) see(n, 1); if (k === "w") for (const n of document.querySelectorAll(".leafpage > :is(header, .good, .asked, .deco)")) see(n, 0.5);
+  const W = v.right - v.left, T = v.bottom - v.top, x0 = Math.min(v.left + w / 2 + 4, v.left + W / 2), x1 = Math.max(v.right - w / 2 - 4, v.left + W / 2), y0 = Math.min(v.top + h / 2 + 10, v.top + T / 2), y1 = Math.max(v.bottom - h / 2 - 10, v.top + T / 2); let best = null, least = Infinity;
+  for (let i = 0; i < 8; i++) for (const q of [0.5, 0, 1]) {
+    const x = x0 + (x1 - x0) * q, y = y0 + ((y1 - y0) * i) / 7, over = boxes.reduce((a, b) => a + b[4] * Math.max(0, Math.min(x + w / 2, b[2]) - Math.max(x - w / 2, b[0])) * Math.max(0, Math.min(y + h / 2, b[3]) - Math.max(y - h / 2, b[1])), 0), cost = over / (w * h) + Math.hypot(((x - v.left) / W - 0.5) * 0.8, (y - v.top) / T - 0.42) / 2.4;
+    if (cost < least) { least = cost; best = { x, y }; }
   }
-  return best || { x: 500, y: 500 };
+  return best;
 }
-function addPiece(more) {
+/** The page something new goes on: the one on screen, or the last one of the two that something was put on. */
+const pageNow = () => (sheetOf("w") && sheetOf("f") ? (A.side === "w" ? "w" : "f") : sheetOf("w") ? "w" : "f");
+/** Puts something new on the page. at is a spot on the screen; without one it goes where there's room. Zoomed in, it goes on that much smaller. */
+function addPiece(more, at) {
   const p = cur(); if (!p) return;
-  const n = p.art.filter((e) => e.k !== "ink").length; if (n >= 90 || full(p)) return toast("This page is full. Take something off, or turn to a new one.");
-  const id = newId().slice(0, 8); before(p);
-  const w = more.w || SIZES[more.k][2], tall = more.v ? (w * more.v[1]) / more.v[0] : more.k === "photo" ? w * (more.ar || 1) + 40 : more.k === "tape" ? 60 : more.k === "box" ? 130 : w;
-  p.art = [...p.art, { id, ...(more.y == null ? room(p, w, tall) : { x: 500 }), w, r: Math.round(Math.random() * 10 - 5), ...more }];
-  A.sel = id; A.tool = null; A.edit = more.k === "box" && !more.t; artEdit(p); stick(nodeOf(id), more.k); if (A.edit) boxFocus(); return id;
+  const n = p.art.filter((e) => e.k !== "ink").length; if (n >= 90 || full(p)) return toast("This page is full. Use More pages to keep going.");
+  const id = newId().slice(0, 8), z = at && at.as ? 1 : jr.z, k = pageNow(), e = { id, w: SIZES[more.k][2], r: Math.round(Math.random() * 10 - 5), ...more }; for (const q of ["pg", "at", "o", "ch"]) delete e[q]; before(p);
+  e.w = r1(e.w / z); if (e.k === "box") { e.h = r1(e.h / z); e.s = r1(e.s / z); }
+  const tall = e.v ? (e.w * e.v[1]) / e.v[0] : e.k === "photo" ? e.w * (e.ar || 1) + 40 / z : e.k === "tape" ? 60 / z : e.k === "box" ? e.h : e.w, u = geo(k).u, spot = at || room(k, e.w * u, tall * u) || { x: geo(k).left + 500 * u, y: geo(k).top + 500 * u };
+  putAt(e, spot.x, spot.y); p.art = [...p.art, e]; A.sel = id; A.tool = null; A.edit = e.k === "box" && !e.t; artEdit(p); stick(nodeOf(id), e.k); reveal(id); if (A.edit) boxFocus(); return id;
+}
+/** Starts writing at a spot on the screen: the first letter goes where the finger was. */
+function writeAt(x, y) {
+  const k = sheetOf("w") && sheetOf("f") ? (x < geo("f").left ? "w" : "f") : sheetOf("w") ? "w" : "f", g = geo(k), v = windowOf(k), W = SIZES.box[2] / jr.z, end = Math.min(990, (v.right - g.left) / g.u - 8 / jr.z), pad = 20 / jr.z; if ((v.top || 0) > y) y = v.top + 14;
+  let l = (x - g.left) / g.u - pad; const w = clamp(end - l, 260 / jr.z, W); if (l + w > end) l = end - w; A.side = k;
+  addPiece({ k: "box", t: "", f: "hand", s: LETTERS[2], c: "ink", bg: "", a: "l", w: w * jr.z, h: 84, r: 0 }, { x: g.left + (l + w / 2) * g.u, y });
 }
 /* Stickers made to order. pAIge draws them out of shapes, and each shape shows as soon as it arrives. */
-const myPiece = (d) => ({ k: "sticker", s: "my", n: d.n, v: d.v, e: d.e, a: d.a, w: madeWidth(d), r: d.e ? Math.round(Math.random() * 8 - 4) : 0, ...(d.v[0] * d.v[1] > 24000 ? { y: 650 } : {}) });
+const myPiece = (d) => ({ k: "sticker", s: "my", n: d.n, v: d.v, e: d.e, a: d.a, w: madeWidth(d), r: d.e ? Math.round(Math.random() * 8 - 4) : 0 });
 /** Keeps one for next time, locked with the journal's key. */
 async function keepMine(id, d, l) {
   const made = Date.now(); jr.mine.set(id, { ...d, made, at: Infinity }); const key = jr.keys[l];
@@ -313,8 +325,8 @@ function fitBox() {
 }
 /** A box grows down as it fills, so its top edge stays where it was. */
 function boxGrow(e) {
-  const n = nodeOf(e.id); if (!n) return; const h = Math.round(n.offsetHeight / units()), more = h - (e.h || 80); if (more <= 1) return; const a = ((e.r || 0) * Math.PI) / 180;
-  e.h = h; e.x = Math.round(e.x - (Math.sin(a) * more) / 2); e.y = Math.round(e.y + (Math.cos(a) * more) / 2); place(e);
+  const n = nodeOf(e.id); if (!n) return; const h = r1(n.offsetHeight / (n.parentElement.clientWidth / 1000)), more = h - (e.h || 80); if (more <= 1 / jr.z) return; const a = ((e.r || 0) * Math.PI) / 180;
+  e.h = h; e.x = r1(e.x - (Math.sin(a) * more) / 2); e.y = r1(e.y + (Math.cos(a) * more) / 2); place(e); fitPages(); if (A.edit) reveal(e.id);
 }
 /** Finishes writing. A box left empty is taken away again. */
 function boxDone() {
@@ -365,9 +377,10 @@ watchCrayon({
   },
   done(el, n) { const L = get(el.dataset.id), day = el.dataset.day; if (!L) return; if (!ui.colored) { ui.colored = 1; saveUi(); } setLog(L.id, day, L.type === "yes" ? true : L.type === "scale" ? n : (+logsOf(L.id)[day] || 0) + (L.step || 1)); },
 });
-watchHands({ cur, picked, before: () => before(cur()), edit: artEdit, render: () => render(), read: () => readPages(), boxDone, boxFocus, full, toast, bookTo, nextStop, id: () => newId().slice(0, 8), turnPage: (n) => ACT["jr-turn"]({ n, swipe: true }) });
+watchHands({ cur, picked, before: () => before(cur()), edit: artEdit, render: () => render(), writeAt, read: () => readPages(), boxDone, boxFocus, full, toast, bookTo, nextStop, id: () => newId().slice(0, 8), turnPage: (n) => ACT["jr-turn"]({ n, swipe: true }) });
 // iPhones only bring up the keyboard for a tap, so the tap that opened a box for writing asks for it once more.
-document.addEventListener("click", (e) => { if (A.edit && e.target.closest && e.target.closest("#spage") && document.activeElement !== $("#box-edit")) boxFocus(); });
+// It's also what says where to write, once Text has been chosen.
+document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest(".desk") || jr.at !== "page") return; if (A.tool === "text") return writeAt(e.clientX, e.clientY); if (A.edit && document.activeElement !== $("#box-edit")) boxFocus(); });
 // The keyboard can push the whole screen up. The book and pop-ups never scroll the page, so it goes back once the typing stops.
 document.addEventListener("focusout", () => { setTimeout(() => { if ((frozen != null || document.documentElement.hasAttribute("data-book")) && !typing()) scrollTo(0, 0); }, 80); });
 
@@ -610,12 +623,12 @@ const ACT = {
   coin(d) { const j = get(d.id); sheet("coin", { name: j.name, jar: j.id, f: { amount: "", way: "in" } }); },
   "coin-del"(d) { remove(d.id); toast("Removed", () => restore(d.id)); },
 
+  "pens"() { A.pens = !A.pens; render(); },
   "scrap-tool"(d) {
-    const p = cur(); if (!p) return; boxDone();
+    const p = cur(), was = A.tool; if (!p) return; boxDone();
     if (d.v === "sticker") return sheet("sticker", { set: 0, f: { emo: "" } });
-    if (d.v === "text") { return void addPiece({ k: "box", t: "", f: "hand", s: LETTERS[2], c: "ink", bg: "", a: "l", h: 110, r: 0 }); }
     if (d.v === "tape") return void addPiece({ k: "tape", c: TAPES[p.art.filter((e) => e.k === "tape").length % TAPES.length], r: -6 });
-    A.tool = d.v === "draw" || d.v === "erase" ? d.v : null; A.sel = null; render();
+    A.tool = ["draw", "erase", "text"].includes(d.v) ? d.v : null; if (d.v === "draw" && was !== "erase") A.pens = true; A.sel = null; render();
   },
   "scrap-sticker"(d) {
     if (d.s.startsWith("my:")) { const m = jr.mine.get(d.s.slice(3)); if (!m) return; close(); A.recent = [d.s, ...A.recent.filter((x) => x !== d.s)].slice(0, 12); return void addPiece(myPiece(m)); }
@@ -629,7 +642,7 @@ const ACT = {
     before(p); const k = Math.sqrt((e.v[0] / e.v[1]) / (d.v[0] / d.v[1])); Object.assign(e, { n: d.n, v: d.v, e: d.e, a: d.a, w: Math.round(clamp(e.w / k, ...sizeOf(e))) }); artEdit(p);
   },
   "mine-tidy"() { S.sheet.tidy = !S.sheet.tidy; drawSheet(); }, "mine-del"(d) { const was = jr.mine.get(d.id); jr.mine.delete(d.id); remove(d.id); if (![...jr.mine.keys()].length) S.sheet.tidy = false; drawSheet(); toast("Deleted. It stays on any page it’s on.", () => { if (was) jr.mine.set(d.id, was); restore(d.id); if (S.sheet && S.sheet.kind === "sticker") drawSheet(); }); },
-  "el-size"(d) { const e = picked(), p = cur(); if (!e) return; before(p); const up = +d.n > 0 ? 1.18 : 1 / 1.18, [lo, hi] = sizeOf(e); e.w = Math.round(clamp(e.w * up, lo, hi)); if (e.k === "box") { e.h = Math.round(clamp((e.h || 80) * up, 60, 1250)); e.s = Math.round(clamp((e.s || LETTERS[2]) * up, LETTERS[0], LETTERS[1])); } artEdit(p); },
+  "el-size"(d) { const e = picked(), p = cur(); if (!e) return; before(p); const up = +d.n > 0 ? 1.18 : 1 / 1.18, [lo, hi] = sizeOf(e); e.w = r1(clamp(e.w * up, lo, hi)); if (e.k === "box") { e.h = r1(clamp((e.h || 80) * up, 60 / jr.z, 3000)); e.s = letters(e, up); } artEdit(p); },
   "el-turn"(d) { const e = picked(); if (!e) return; before(cur()); e.r = turned((e.r || 0) + +d.n); artEdit(cur()); },
   "el-front"() { const p = cur(), e = picked(); if (!e) return; before(p); p.art = [...p.art.filter((x) => x !== e), e]; artEdit(p); },
   "el-color"(d) { const e = picked(); if (!e) return; before(cur()); e.c = d.v; artEdit(cur()); },
@@ -639,20 +652,25 @@ const ACT = {
   },
   "el-drop"() { boxDone(); A.sel = null; render(); },
   "box-pane"(d) { A.pane = d.v; render(); }, "box-ink"(d) { ACT.box({ c: d.v }); }, "box-back"(d) { ACT.box({ bg: d.v }); }, "box-font"(d) { ACT.box({ f: d.v }); }, "box-align"(d) { ACT.box({ a: d.v }); },
-  "box-size"(d) { const e = picked(); if (e) ACT.box({ s: Math.round(clamp((e.s || LETTERS[2]) * (+d.n > 0 ? 1.15 : 1 / 1.15), LETTERS[0], LETTERS[1])) }); },
+  "box-size"(d) { const e = picked(); if (e) ACT.box({ s: letters(e, +d.n > 0 ? 1.15 : 1 / 1.15) }); },
   box(more) { const e = picked(), p = cur(); if (!e || e.k !== "box") return; before(p); Object.assign(e, more); artEdit(p); boxGrow(e); fitBox(); },
   "el-del"() {
-    const p = cur(), e = picked(); if (!e) return; A.edit = false; before(p); const i = p.art.indexOf(e), node = nodeOf(e.id); p.art = p.art.filter((x) => x !== e); A.sel = null; artEdit(p); peel(node, $("#spage"));
+    const p = cur(), e = picked(); if (!e) return; A.edit = false; before(p); const i = p.art.indexOf(e), node = nodeOf(e.id); p.art = p.art.filter((x) => x !== e); A.sel = null; artEdit(p); peel(node, node && node.parentElement);
     toast("Taken off the page", () => { if (cur() !== p) return; p.art = [...p.art.slice(0, i), e, ...p.art.slice(i)]; artEdit(p); });
   },
   "ink-color"(d) { A.ink = d.v; A.tool = "draw"; render(); }, "ink-size"(d) { A.sw = +d.v; A.tool = "draw"; render(); }, "ink-brush"(d) { A.b = d.v; A.tool = "draw"; render(); },
-  "el-copy"() { const e = picked(); if (!e) return; const { id, ...one } = e; addPiece({ ...one, x: clamp(e.x + 60, 0, 1000), y: clamp(e.y + 60, 0, 1300) }); }, "stick-set"(d) { S.sheet.set = d.v === "my" ? "my" : +d.v; S.sheet.tidy = false; S.sheet.f.emo = ""; drawSheet(); const el = $(".sheet"), box = $("#f-emo"); if (box) box.value = ""; if (el) el.scrollTop = 0; },
+  "el-copy"() { const e = picked(); if (!e) return; const { id, ...one } = e, s = spotOf(e), by = 60 * geo(pageOf(e)).u / jr.z; addPiece(one, { x: s.x + by, y: s.y + by, as: true }); }, "stick-set"(d) { S.sheet.set = d.v === "my" ? "my" : +d.v; S.sheet.tidy = false; S.sheet.f.emo = ""; drawSheet(); const el = $(".sheet"), box = $("#f-emo"); if (box) box.value = ""; if (el) el.scrollTop = 0; },
   "ink-undo"() {
     const p = cur(); if (!p) return; boxDone(); const was = A.past.pop(); if (was) p.art = JSON.parse(was); else { const last = p.art.map((e) => e.k).lastIndexOf("ink"); if (last < 0) return; p.art = p.art.filter((_, i) => i !== last); }
     if (!p.art.some((e) => e.id === A.sel)) A.sel = null; artEdit(p);
   },
-  "book-open"() { bookOpen(); }, "jr-shut"() { bookShut(); }, "jr-index"() { bookTo({ at: "index" }, -1); }, "jr-big"() { boxDone(); jr.big = ui.big = !jr.big; saveUi(); render(); },
+  "book-open"() { bookOpen(); }, "jr-shut"() { bookShut(); }, "jr-index"() { bookTo({ at: "index" }, -1); }, "jr-fit"() { boxDone(); setZoom(1); }, "jr-big"() { boxDone(); jr.z = 1; jr.big = ui.big = !jr.big; saveUi(); render(); },
   "jr-turn"(d) { if (jr.at === "cover") return; const to = nextStop(+d.n); if (to) return bookTo(to, +d.n); if (+d.n > 0) return ACT["jr-new"](); },
+  /** Two more pages for the same day, right behind the ones that are open. */
+  "jr-more"() {
+    const p = cur(); if (!p) return; if (S.sheet) close(); const all = entries(), i = placeOf(jr.open), at = all[i], after = all[i + 1], n = at.id === at.root ? 0 : at.n || 0, id = newId(); boxDone(); p.fresh = false; jrEdit(p);
+    jr.pages.set(id, { day: p.day, kind: "free", of: at.root, n: after && after.root === at.root ? (n + (after.n || 0)) / 2 : n + 1, text: "", good: ["", "", ""], said: "", ...(p.paper ? { paper: p.paper } : {}), made: Date.now(), l: p.l, at: 0, fresh: true, art: [] }); jrOpen(id, "w");
+  },
   "jr-over"() { jrOpen(jr.open, "f"); }, "jr-month"(d) { jr.month = shiftMonth(jr.month || monthOf(today()), +d.n); render(); },
   "jr-new"(d) { boxDone(); sheet("newpage", { f: { day: (d && d.day) || today() } }); }, "jr-date"(d) { const p = entries().find((x) => x.day === d.day); if (p) jrOpen(p.id); else ACT["jr-new"](d); },
   "jr-make"(d) { const day = S.sheet.f.day || today(); if (day > today()) return toast("That day hasn’t happened yet."); close(); if (d.v === "free") jrOpen(jrMake(day, "free")); else jrStart(day); },
@@ -661,7 +679,7 @@ const ACT = {
   "cover-stk"(d) { const f = S.sheet.f; f.s = f.s.includes(d.s) ? f.s.filter((x) => x !== d.s) : f.s.length >= 5 ? f.s : [...f.s, d.s]; drawSheet(); },
   "jr-asks"() { const p = cur(); if (!p) return; delete p.kind; p.top = p.top || topFor(p.day); p.ask = p.ask || askFor(p.day); jrEdit(p); render(); },
   "jr-open"(d) { jrOpen(d.id); }, "jr-lock"() { if (S.sheet) close(); jrLock(); },
-  "jr-facts"() { const p = jr.pages.get(jr.open), t = p.text.trimEnd(); p.text = `${t ? t + "\n\n" : ""}${dayFacts(p.day).join("\n")}\n`; const el = $("textarea.write"); if (el) el.value = p.text; jrEdit(p); grow(); if (el) el.focus(); },
+  "jr-facts"() { const p = jr.pages.get(jr.open), t = p.text.trimEnd(); p.text = `${t ? t + "\n\n" : ""}${dayFacts(p.day).join("\n")}\n`; const el = $("textarea.write"); if (el) el.value = p.text; jrEdit(p); grow(); fitPages(); if (el) el.focus(); },
   "jr-delete"() {
     const id = S.sheet.id, p = jr.pages.get(id); if (!p) return close(); const kept = { ...p, dirty: false }, there = !!items.get(id); close(); clearTimeout(jrTimer); p.dirty = false;
     bookTo({ at: "index" }, -1); jr.pages.delete(id); render(); tidy(id, new Set()).catch(() => {});
@@ -718,7 +736,7 @@ const FORM = {
   emoji() { const x = S.sheet, e = firstEmoji(x.f.emo || ""), first = $(".stickers [data-s]"); if (!e) return x.f.emo && first ? ACT["scrap-sticker"]({ s: first.dataset.s }) : toast("Type an emoji, or a word to look for"); ACT["scrap-sticker"]({ s: "e:" + e }); },
   jpage() {
     const x = S.sheet, p = jr.pages.get(x.id), f = x.f; if (!p) return close(); if (f.day > today()) return toast("That day hasn’t happened yet.");
-    Object.assign(p, { title: f.title.trim().slice(0, 80), day: f.day || p.day, paper: f.paper }); const ti = $(".ptitle"); if (ti) ti.value = p.title; close(); jrEdit(p); render();
+    Object.assign(p, { title: f.title.trim().slice(0, 80), day: f.day || p.day, paper: f.paper }); const root = p.of || x.id; for (const [id, q] of jr.pages) if (q !== p && (q.of || id) === root && q.day !== p.day) { q.day = p.day; jrEdit(q); } const ti = $(".ptitle"); if (ti) ti.value = p.title; close(); jrEdit(p); render();
   },
   cover() { const x = S.sheet, f = x.f; setPrefs({ cover: { t: f.t.trim().slice(0, 24), c: f.c, p: f.p, s: f.s } }); close(); toast("New cover"); },
   line() { const x = S.sheet, t = x.f.line.trim(); if (!t) return; put("line", newId(), { text: t.slice(0, 300), made: Date.now() }); x.f.line = ""; x.n = 0; drawSheet(); const el = $("#f-line"); if (el) el.value = ""; toast("Kept for when you need it"); },
@@ -807,7 +825,7 @@ document.addEventListener("input", (e) => {
   if (d.note) { grow(); clearTimeout(noteTimers[d.note + d.day]); noteTimers[d.note + d.day] = setTimeout(() => setLog(d.note, d.day, t.value.trim() ? t.value : null), 500); return; }
   if (d.box) { const p = cur(), e = p && p.art.find((x) => x.id === d.box); if (e) { e.t = t.value; fitBox(); boxGrow(e); jrEdit(p); } return; }
   if (d.jr === "title") { const p = jr.pages.get(jr.open); if (p) { p.title = t.value; jrEdit(p); } return; }
-  if (d.jr) { const p = jr.pages.get(jr.open); if (!p) return; if (d.jr === "text") p.text = t.value; else if (d.jr === "said") { p.said = t.value; if (!p.ask) p.ask = askFor(p.day); grow(); return jrEdit(p); } else { p.good = [...(p.good || ["", "", ""])]; p.good[+d.i] = t.value; } if (d.jr === "text") grow(); jrEdit(p); return; }
+  if (d.jr) { const p = jr.pages.get(jr.open); if (!p) return; if (d.jr === "text") { followText(p, p.text || "", t.value); p.text = t.value; } else if (d.jr === "said") { p.said = t.value; if (!p.ask) p.ask = askFor(p.day); grow(); fitPages(); return jrEdit(p); } else { p.good = [...(p.good || ["", "", ""])]; p.good[+d.i] = t.value; } if (d.jr === "text") { grow(); fitPages(); } jrEdit(p); return; }
   if (d.step && S.sheet) { const s = (S.sheet.f.steps || []).find((q) => q.i === d.step); if (s) s.t = t.value; return; }
   if (d.guest && S.sheet) { S.sheet.mail = t.value; return; } if (d.me && S.sheet) { S.sheet.me = t.value; return; }
   if (d.wait && S.sheet) { S.sheet.keep = { ...(S.sheet.keep || {}), [d.wait]: !t.checked }; return; }
@@ -821,12 +839,12 @@ document.addEventListener("change", (e) => { const d = e.target.dataset;
 document.addEventListener("keydown", (e) => {
   if (e.target.dataset && e.target.dataset.send && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); return e.target.form.requestSubmit(); }
   if (e.target.id === "box-edit") { if (e.key === "Escape") { boxDone(); render(); } return; }
-  const el = !S.sheet && e.target.closest ? e.target.closest("#spage [data-el]") : null, p = cur();
-  if (el && p) {   // the free page by keyboard: Enter picks a thing (and writes in a text box), the arrows move it
+  const el = !S.sheet && e.target.closest ? e.target.closest(".spage [data-el]") : null, p = cur();
+  if (el && p) {   // either page by keyboard: Enter picks a thing (and writes in a text box), the arrows move it
     const it = p.art.find((x) => x.id === el.dataset.el), step = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[e.key]; if (!it) return;
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (A.sel === it.id && it.k === "box") return ACT["el-words"](); A.sel = A.sel === it.id ? null : it.id; render(); }
     else if ((e.key === "Delete" || e.key === "Backspace") && A.sel === it.id) { e.preventDefault(); ACT["el-del"](); }
-    else if (step && A.sel === it.id) { e.preventDefault(); before(p); it.x = clamp(it.x + step[0], 0, 1000); it.y = clamp(it.y + step[1], 0, 1300); artEdit(p); }
+    else if (step && A.sel === it.id) { e.preventDefault(); before(p); const s = spotOf(it), u = geo(pageOf(it)).u; putAt(it, s.x + step[0] * u, s.y + step[1] * u); artEdit(p); const n = nodeOf(it.id); if (n) n.focus(); }
     return;
   }
   if (!S.sheet && S.tab === "journal" && isOpen() && !typing()) { if (e.key === "ArrowRight" || e.key === "ArrowLeft") return ACT["jr-turn"]({ n: e.key === "ArrowRight" ? 1 : -1 }); }
@@ -872,7 +890,7 @@ watchDrag({
   },
 });
 wake().then(jrStay).then(() => go(location.hash.slice(1)));
-watchLayout(render);
+watchLayout(() => { jr.z = 1; render(); });
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 // The service worker keeps the app opening with no signal and shows reminders. It's told where the server is in its own address.

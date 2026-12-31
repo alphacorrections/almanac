@@ -6,7 +6,7 @@
   --pink: #FFA9CB; --coral: #FFB59C; --butter: #FFDF80; --mint: #A9E5C6; --sky: #A8D8F9; --lilac: #CBBAFA; --sand: #E6D8C5; --teal: #A5E0DF; --red: #FF9C95;
   --white: #FFFFFF; --berry: #D6457F; --tomato: #E4574C; --sunny: #F2A93B; --forest: #3E9B74; --ocean: #3C7DD9; --grape: #7D56CC; --cocoa: #8D5F40;
   --markink: #2E2147; --mink: #2E2147; --sheet: #FFFFFF; --flap: var(--butter); --blush: var(--pink);
-  --top: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: 0px; --safe-r: 0px; --shift: 0px; --lip: 0px;
+  --top: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: 0px; --safe-r: 0px; --shift: 0px; --lip: 0px; --from: 0px;
   --hand: "Shantell Sans", "Comic Sans MS", ui-rounded, system-ui, sans-serif; --brush: "Caveat Brush", "Shantell Sans", cursive;
   --wob: 14px 18px 15px 19px / 18px 14px 19px 15px; --pill: 26px 30px 27px 31px / 30px 26px 31px 27px;
   --dots: radial-gradient(var(--dot) 1.1px, transparent 1.5px); --dotsize: 18px 18px; --dotpos: 0 0;
@@ -375,25 +375,30 @@ body[data-sheet=paige] #toast { bottom: calc(var(--safe-b) + 156px); }   /* clea
 .ask button[disabled] { opacity: .4; }
 .link { min-height: 44px; padding: 0 4px; font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 
-/* ---------- the free page ---------- */
-.spage { position: relative; width: 100%; height: 100%; container-type: inline-size; overflow: hidden; overflow: clip; background-color: var(--paper); border: 1.5px dashed var(--dot); border-radius: 4px 12px 12px 4px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* ---------- both pages, as one surface ---------- */
+/* Units start at the top of what can be tapped. On the writing side this lies over the words, and only what's been put there can be touched. */
+.spage { position: relative; width: 100%; min-height: 100%; container-type: inline-size; overflow: hidden; overflow: clip; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.sheetbox { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none; } .sheetbox::-webkit-scrollbar, .lf.flow::-webkit-scrollbar { display: none; } .lf.flow { scrollbar-width: none; }
+.lf.flow > .spage { position: absolute; left: 0; top: 0; margin: 0; } .spage.onwrite, .spage.onwrite .things, .onwrite .k-sticker { pointer-events: none; } .onwrite .el:not(.k-sticker), .onwrite .k-sticker :is(path, circle, ellipse, rect, text, polygon) { pointer-events: auto; }
 .pp-dots { background-image: radial-gradient(var(--dot) 1.1px, transparent 1.5px); background-size: 17px 17px; background-position: 8px 8px; } .pp-grid { background-image: linear-gradient(var(--soft) 1px, transparent 1px), linear-gradient(90deg, var(--soft) 1px, transparent 1px); background-size: 17px 17px; } .pp-lines { background-image: repeating-linear-gradient(transparent 0 23px, var(--soft) 23px 24.5px); }
-.spage.draw { cursor: crosshair; }
-/* Drawings, the line being drawn and everything else each have a layer, so moving one thing never means drawing the others again. */
-.inks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; } .spage > .inks:not(.live), .spage.draw > .live { will-change: transform; } .things { position: absolute; inset: 0; }
+.spage.draw, .spage.aim { pointer-events: auto; } .spage.draw { cursor: crosshair; touch-action: none; } .spage.aim { cursor: text; }
+/* Drawings and everything else each have a layer, so nothing on one means drawing the other again. */
+.things { position: absolute; left: 0; right: 0; top: var(--from); bottom: 0; } .inks { position: absolute; left: 0; top: var(--from); width: 100%; aspect-ratio: 1; overflow: visible; pointer-events: none; } .spage > .inks { will-change: transform; } .inks.one { inset: 0; }
 .inks path[stroke] { stroke-linecap: round; stroke-linejoin: round; } .inks path[stroke]:not(.nib) { fill: none; } .inks path[stroke-linecap=butt] { stroke-linecap: butt; } .inks .stamp { stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
-.el { position: absolute; display: block; cursor: pointer; } .el.held { will-change: transform; }
-.spage.draw .el { pointer-events: none; }
-.k-photo { padding: 1.6cqw; background: #fff; border: .4cqw solid var(--mink); box-shadow: .7cqw .9cqw 0 rgb(20 14 40 / .16); }
-.k-photo::before { content: ""; position: absolute; left: 50%; top: -2.4cqw; width: 36%; height: 4.6cqw; transform: translateX(-50%) rotate(-3deg); background: color-mix(in srgb, var(--butter) 78%, transparent); }
+.el { position: absolute; display: block; cursor: pointer; touch-action: none; } .el.away { visibility: hidden; }
+.spage:is(.draw, .aim) .el, .spage:is(.draw, .aim) .el * { pointer-events: none !important; }
+/* what's in the hand, and the line being drawn: above the book, on a layer of its own */
+.hand { position: fixed; left: 0; top: 0; z-index: 8; pointer-events: none; container-type: inline-size; } .hand .el { will-change: transform; } .hand.pen { overflow: hidden; container-type: normal; } .hand.pen .inks { will-change: transform; }
+.k-photo { padding: calc(1.6cqw * var(--k, 1)); background: #fff; border: calc(.4cqw * var(--k, 1)) solid var(--mink); box-shadow: calc(.7cqw * var(--k, 1)) calc(.9cqw * var(--k, 1)) 0 rgb(20 14 40 / .16); }
+.k-photo::before { content: ""; position: absolute; left: 50%; top: calc(-2.4cqw * var(--k, 1)); width: 36%; height: calc(4.6cqw * var(--k, 1)); transform: translateX(-50%) rotate(-3deg); background: color-mix(in srgb, var(--butter) 78%, transparent); }
 .k-photo img, .k-photo .hold { display: block; width: 100%; height: auto; pointer-events: none; }
 .k-photo .hold { display: grid; place-items: center; padding: 2cqw; background: #EFEAF8; color: #5F4D7D; font-size: 3.2cqw; line-height: 1.3; text-align: center; }
 .k-sticker svg { display: block; width: 100%; height: auto; overflow: visible; filter: drop-shadow(.3cqw .5cqw 0 rgb(20 14 40 / .14)); }
-.k-tape i { display: block; height: 4.8cqw; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 86%, transparent) 0 1.6cqw, color-mix(in srgb, var(--c) 60%, transparent) 1.6cqw 3.2cqw); clip-path: polygon(0 0, 100% 0, 98.5% 25%, 100% 50%, 98.5% 75%, 100% 100%, 0 100%, 1.5% 75%, 0 50%, 1.5% 25%); }
+.k-tape i { display: block; height: calc(4.8cqw * var(--k, 1)); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 86%, transparent) 0 1.6cqw, color-mix(in srgb, var(--c) 60%, transparent) 1.6cqw 3.2cqw); clip-path: polygon(0 0, 100% 0, 98.5% 25%, 100% 50%, 98.5% 75%, 100% 100%, 0 100%, 1.5% 75%, 0 50%, 1.5% 25%); }
 .k-text span { display: block; white-space: nowrap; line-height: 1.2; padding: 0 .3em; color: var(--ink); }
 .k-text .brush { font-family: var(--brush); } .k-text .hand { font-family: var(--hand); font-weight: 600; font-size: .78em; }
 .k-text span[style] { background: var(--c); color: var(--markink); border-radius: .2em .4em .25em .35em / .35em .2em .4em .25em; }
-.hint { position: absolute; inset: 0; display: grid; place-items: center; padding: 14%; text-align: center; color: var(--sub); pointer-events: none; }
+.hint { position: absolute; inset: var(--from) 0 0; display: grid; place-items: center; padding: 14%; text-align: center; color: var(--sub); pointer-events: none; }
 .filechip { cursor: pointer; } .filechip:focus-within { box-shadow: 0 0 0 3px var(--hl); border-radius: 14px; }
 .stickers { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 8px; }
 .stickers button { aspect-ratio: 1; padding: 9px; border: 2px dashed var(--dot); border-radius: var(--wob); }
@@ -531,7 +536,7 @@ button.garland { width: 100%; min-height: 46px; align-items: center; } .garland 
 :is([data-lay=wide], [data-short]) .book { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 62px; gap: 0; padding-bottom: 5px; } :is([data-lay=wide], [data-short]) .book[data-at=cover] { padding-bottom: 10px; }
 :is([data-lay=wide], [data-short]) .bbar { flex-direction: column; justify-content: flex-start; gap: 8px; padding: 6px 0 calc(var(--safe-b) * .5 + 4px); min-height: 0; overflow-y: auto; scrollbar-width: none; } [data-short] .bbar { gap: 3px; padding-top: 2px; } .bbar .gap { min-height: 0; } [data-short] #jr-state { display: none; }
 /* other iPhones on their side: the bar goes in the end the camera isn't in, clear of the screen's round corners */
-[data-eye] .book { grid-template-columns: minmax(0, 1fr) 66px; } [data-eye=right] .book:not([data-at=cover]) { grid-template-columns: 66px minmax(0, 1fr); } [data-eye=right] .bbar { order: -1; } [data-eye] .bbar { padding: 20px 0; gap: 2px; }
+[data-eye] .book { grid-template-columns: minmax(0, 1fr) 66px; } [data-eye=right] .book:not([data-at=cover]) { grid-template-columns: 66px minmax(0, 1fr); } [data-eye] .bbar { padding: 20px 0; gap: 2px; }
 /* Open, the band across the top takes no taps, but paper can still run under it */
 [data-duo]:is([data-lay=two], [data-lay=wide]) .book { padding-top: 4px; } [data-duoside] .book { grid-template-columns: minmax(0, 1fr) 78px; } [data-duoside] .book[data-at=cover] { grid-template-columns: minmax(0, 1fr); padding-right: 78px; } [data-duoside] .bbar { padding-top: 112px; }
 .leaves { min-height: 0; position: relative; margin: 0 4px; padding: 4px 7px 6px 4px; border: 2px solid var(--ink); border-radius: 8px 18px 18px 8px; background: var(--cover); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
@@ -542,14 +547,13 @@ button.garland { width: 100%; min-height: 46px; align-items: center; } .garland 
 .leaves:not(:has(.left))::after, .leaves:has(.left)::after { content: ""; position: absolute; top: 12px; bottom: 12px; right: 1px; width: 5px; pointer-events: none; background: repeating-linear-gradient(90deg, var(--paper) 0 1.5px, var(--dot) 1.5px 2.5px); border-radius: 0 4px 4px 0; }
 [data-at=cover] .leaves::after { display: none; }
 .lf.flow, .lf.front { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 16px 16px 24px 24px; background-image: linear-gradient(90deg, rgb(46 33 71 / .2), rgb(46 33 71 / .06) 12px, transparent 26px), radial-gradient(var(--dot) 1.1px, transparent 1.5px); background-size: 100% 100%, 18px 18px; background-attachment: scroll, local; }
-.lf.flow > * + *, .lf.front > * + * { margin-top: 16px; } .lf h1 { font-size: 40px; }
+.lf.flow > * + :not(.spage), .lf.front > * + * { margin-top: 16px; } .lf h1 { font-size: 40px; }
 .lf.flow::after, .lf.front::after { display: none; }
 .lf .leafpage { padding: 0; border: 0; background: none; } .ptitle { width: 100%; min-height: 48px; padding: 0; border: 0; border-bottom: 2px dotted var(--dot); border-radius: 0; background: none; font: 400 30px/1.1 var(--brush); outline-offset: 4px; }
 .dayline b { font-weight: inherit; } .dayline i { font-style: normal; }
 /* the day goes up in that band, in big letters, and the first thing to tap starts just under it */
 [data-duo]:is([data-lay=two], [data-lay=wide]) .dayline { min-height: calc(var(--top) - 27px); display: flex; flex-direction: column; justify-content: flex-end; } [data-duo]:is([data-lay=two], [data-lay=wide]):not([data-short]) .dayline b { font: 400 34px/1 var(--brush); color: var(--ink); } [data-duo]:is([data-lay=two], [data-lay=wide]):not([data-short]) .dayline i { display: none; }
 [data-short] .dayline { display: block !important; min-height: 0 !important; }
-.newrow .btn.big { flex: 1; min-width: 180px; }
 
 /* the index: names, dots, page numbers */
 .index li { border-bottom: 1.5px solid var(--soft); } .index button { width: 100%; min-height: 56px; padding: 7px 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; } .ln1 { width: 100%; display: flex; align-items: baseline; gap: 6px; }
@@ -559,36 +563,45 @@ button.garland { width: 100%; min-height: 46px; align-items: center; } .garland 
 .mini { margin-left: -13px; margin-right: -17px; } .mini .between { padding: 0 8px; } .mdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; row-gap: 2px; } .mdays button { height: 44px; display: grid; place-items: center; font: 400 19px/1 var(--brush); position: relative; } .mdays button::before { content: ""; position: absolute; width: 34px; height: 34px; border-radius: 50%; border: 2px solid transparent; }
 .mdays .on::before { background: var(--cover); border-color: var(--ink); z-index: 0; } .mdays .on { color: var(--markink); isolation: isolate; } .mdays .on::before { z-index: -1; } .mdays .today::before { border: 2px dashed var(--ink); } .mdays [disabled] { opacity: .35; }
 
-/* the free page fits whatever room is left, and its tools go under it or beside it */
-.fpage { overflow: visible; background-image: radial-gradient(var(--dot) 1.1px, transparent 1.5px); background-size: 18px 18px; display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); padding: max(8px, calc(var(--lip) - 11px)) 8px 4px 14px; gap: 6px; }
-.stagebox { min-width: 0; min-height: 0; container-type: size; display: grid; place-items: start center; } .fit { position: relative; width: min(100cqw, calc(100cqh / 1.3)); aspect-ratio: 10 / 13; }
-.kit { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; } .tool { min-height: 52px; min-width: 46px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 600; line-height: 1.1; text-align: center; } .tool.filechip { cursor: pointer; }
-.tool[aria-pressed=true] { background: var(--soft); box-shadow: inset 0 0 0 2px var(--ink); } .tool.strong { background: var(--btn); color: var(--btnfg); }
+/* the desk the book lies on. Zoomed in, it scrolls both ways and the pages inside lie open at their full length. */
+.desk { min-width: 0; min-height: 0; grid-row: 1; grid-column: 1; position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); } .leaves { transform-origin: 0 0; } .desk.zooming { overflow: hidden; }
+.desk[data-zoom] { overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; grid-template-rows: minmax(100%, auto); scrollbar-width: none; } .desk[data-zoom]::-webkit-scrollbar { display: none; } .desk[data-zoom].zooming { overflow: hidden; } [data-zoom] .leaves { transform: scale(var(--z)); grid-template-rows: minmax(100%, auto); }
+[data-zoom] .lf.flow { overflow: hidden; overflow: clip; touch-action: pan-x pan-y; } [data-zoom] .sheetbox { position: relative; inset: auto; overflow: visible; touch-action: pan-x pan-y; } [data-zoom] .spage > .inks { will-change: auto; }
+
+/* the tools, under the book for both pages. Whatever choices go with them float over the page that isn't being used. */
+.book:not([data-at=cover]) { grid-template-rows: minmax(0, 1fr) auto 46px; } .dock { grid-row: 2; grid-column: 1; min-width: 0; padding: 0 6px; } .book:not([data-at=cover]) .bbar { grid-row: 3; } .panel { grid-row: 1; grid-column: 1; z-index: 6; align-self: end; min-width: 0; margin: 0 9px 11px; padding: 4px 6px; border: 2px solid var(--ink); border-radius: var(--wob); background: var(--paper); } .panel.over-left { width: calc(50% - 20px); margin-left: 13px; } .panel.over-right { width: calc(50% - 20px); justify-self: end; margin-right: 13px; }
+.kit { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; } .tool { min-height: 50px; min-width: 44px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 600; line-height: 1.05; text-align: center; } .tool.filechip { cursor: pointer; }
+.tool[aria-pressed=true] { background: var(--soft); box-shadow: inset 0 0 0 2px var(--ink); } .tool.strong { background: var(--btn); color: var(--btnfg); } .starts .strong { min-width: 40%; } html:not([data-short]) .starts .strong { flex-direction: row; gap: 8px; font-size: 16px; } [data-short] .starts .strong { padding: 5px 0; min-width: 0; } .kit.aiming { display: flex; align-items: center; gap: 8px; } .aiming p { flex: 1; padding-left: 8px; font-weight: 600; } .aiming .tool { min-width: 72px; }
+[data-lay=two]:not([data-short]) .dock, [data-lay=wide]:not([data-short]) .dock { justify-self: center; width: min(100%, 620px); }
+/* open like a book, no tool sits on the fold: four on one side, three on the other */
+[data-lay=two]:not([data-short]) .kit:not(.aiming) { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(12, minmax(0, 1fr)) 20px repeat(12, minmax(0, 1fr)); column-gap: 0; } [data-lay=two]:not([data-short]) .kit .tool { grid-column: span 3; } [data-lay=two]:not([data-short]) .kit .tool:nth-child(n + 5) { grid-column: span 4; } [data-lay=two]:not([data-short]) .kit .tool:nth-child(5) { grid-column: 14 / span 4; }
+[data-lay=two]:not([data-short]) .kit.drawing .tool:nth-child(n) { grid-column: span 4; } [data-lay=two]:not([data-short]) .kit.drawing .strong:nth-child(n) { grid-column: 14 / -1; grid-row: 1; } [data-lay=two]:not([data-short]) .kit.drawing .fit:nth-child(n) { grid-column: 14 / span 6; grid-row: 1; } [data-lay=two]:not([data-short]) .kit.drawing .fit + .strong:nth-child(n) { grid-column: 20 / -1; } [data-lay=two]:not([data-short]) .kit.starts .strong:nth-child(n) { grid-column: 1 / span 12; } [data-lay=two]:not([data-short]) .kit.starts .strong + .tool:nth-child(n) { grid-column: 14 / span 6; } [data-lay=two]:not([data-short]) .aiming p { flex: 0 0 calc(50% - 14px); } [data-lay=two]:not([data-short]) .aiming p + .tool { margin-left: auto; }
 .tray { min-width: 0; } .tray .swipe { margin: 0; padding: 4px 2px; gap: 5px; }
-
 .panes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; } .panes .tool { flex-direction: row; font-size: 13px; gap: 5px; } .bar1 { width: 2px; align-self: stretch; margin: 4px 0; background: var(--dot); }
-[data-lay=two] .panes .tool { flex-direction: column; min-height: 52px; font-size: 12px; gap: 2px; }
-[data-duo]:is([data-lay=two], [data-lay=wide]) { --lip: calc(var(--top) + 2px); } .stagebox { align-items: start; }
-/* closed Duo, one short page, or one big page: the tools go down the side */
-:is([data-fold], [data-short][data-lay=one]) .fpage, .fpage.big { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 68px; } :is([data-fold], [data-short][data-lay=one]) .tray, .big .tray { grid-column: 1 / -1; }
-:is([data-fold], [data-short][data-lay=one]) :is(.kit, .panes), .big :is(.kit, .panes) { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; overflow-y: auto; scrollbar-width: none; } :is([data-fold], [data-short][data-lay=one]) :is(.kit, .panes) .tool, .big :is(.kit, .panes) .tool { flex: none; } :is([data-fold], [data-short]) .panes .tool, .big .panes .tool { flex-direction: column; min-height: 52px; font-size: 12px; gap: 2px; }
-[data-short] .panes { gap: 2px; } [data-short] .panes .tool { min-height: 46px; gap: 1px; } [data-short] .kit .tool { min-height: 46px; }
-/* two pages side by side and not much height: the choices float over the bottom of the other page, so the paper never has to shrink */
-:is([data-lay=wide], [data-short][data-lay=two]) .book:not([data-big]) .tray { position: absolute; z-index: 6; right: calc(100% + 12px); bottom: 8px; width: calc(100% - 16px); padding: 5px 6px; border: 2px solid var(--ink); border-radius: var(--wob); background: var(--paper); }
+[data-lay=two]:not([data-short]) .panes { grid-template-columns: repeat(2, minmax(0, 1fr)) 20px repeat(2, minmax(0, 1fr)); } [data-lay=two]:not([data-short]) .panes .tool:nth-child(3) { grid-column: 4; }
+[data-duo]:is([data-lay=two], [data-lay=wide]):not([data-short]) { --lip: calc(var(--top) + 2px); --from: calc(var(--top) - 10px); }
+/* sideways: the bar is down the right edge. On a short screen the tools are a column beside it. */
+[data-lay=wide]:not([data-short]) .book:not([data-at=cover]) { grid-template-rows: minmax(0, 1fr) auto; } :is([data-lay=wide], [data-short]) .book .bbar { grid-row: 1 / -1; grid-column: 2; }
+[data-short] .book:not([data-at=cover]) { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 56px 62px; } [data-short] .book:not([data-at=cover]) .bbar { grid-column: 3; grid-row: 1; } [data-short] .dock { grid-row: 1; grid-column: 2; padding: 2px 0; min-height: 0; }
+:is([data-short], [data-fold] [data-side=f]) .dock :is(.kit, .panes) { height: 100%; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; overflow-y: auto; scrollbar-width: none; gap: 1px; } :is([data-short], [data-fold] [data-side=f]) .dock .tool { flex: none; flex-direction: column; min-height: 46px; font-size: 12px; gap: 1px; } :is([data-short], [data-fold] [data-side=f]) .aiming { text-align: center; } :is([data-short], [data-fold] [data-side=f]) .aiming p { flex: none; padding: 4px 0; font-size: 13px; line-height: 1.15; }
+[data-eye] .book:not([data-at=cover]) { grid-template-columns: minmax(0, 1fr) 56px 66px; } [data-eye=right] .book:not([data-at=cover]) { grid-template-columns: 66px 56px minmax(0, 1fr); } [data-eye=right] .book:not([data-at=cover]) .bbar { grid-column: 1; } [data-eye=right] .book:not([data-at=cover]) :is(.desk, .panel) { grid-column: 3; }
+/* the closed Duo: the tools lie on the page itself, along the bottom of the writing side and under the clock on the free one, so the book stays the same size on both */
+[data-fold] .book:not([data-at=cover]) { grid-template-rows: minmax(0, 1fr) 46px; } [data-fold] .book:not([data-at=cover]) .bbar { grid-row: 2; } [data-fold] .dock { grid-row: 1; z-index: 5; } [data-fold] [data-side=w] .dock { align-self: end; margin: 0 14px 8px 10px; padding: 2px 4px; border-top: 2px dotted var(--dot); background: var(--paper); border-radius: 0 0 10px 3px; } html[data-fold] .lf.lf.flow { padding-bottom: 76px; } [data-fold] [data-side=w] .panel { margin-bottom: 68px; }
+[data-fold] [data-side=f] .dock { justify-self: end; width: 72px; margin: 6px 13px 8px 0; padding: 237px 0 0; } [data-fold] .fpage .sheetbox { margin-right: 72px; border-right: 2px dotted var(--dot); } [data-fold] [data-side=f] .panel { margin-right: 88px; }
 
-/* what's picked, and its handles */
-.frame { position: absolute; left: 0; top: 0; pointer-events: none; outline: 2px dashed var(--ink); outline-offset: 5px; z-index: 3; }
-.grip { position: absolute; width: 28px; height: 28px; border: 2px solid var(--ink); border-radius: 50%; background: var(--accent); color: var(--markink); display: grid; place-items: center; pointer-events: auto; touch-action: none; cursor: grab; } .grip::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; }
-.grip.size { right: -20px; bottom: -20px; cursor: nwse-resize; } .grip.size .ic { transform: rotate(90deg); } .grip.spin { left: 50%; top: -42px; margin-left: -14px; }
+/* what's picked, and its handles. They're over the book, and keep their size however far it's zoomed in. */
+.frame { position: absolute; inset: 0; pointer-events: none; z-index: 3; } .frame .edge { position: absolute; outline: calc(2px / var(--z, 1)) dashed var(--ink); outline-offset: calc(5px / var(--z, 1)); }
+.grip { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; transform: scale(calc(1 / var(--z, 1))); border: 2px solid var(--ink); border-radius: 50%; background: var(--accent); color: var(--markink); display: grid; place-items: center; pointer-events: auto; touch-action: none; cursor: grab; } .grip::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; }
+.grip.size { cursor: nwse-resize; } .grip.size .ic { transform: rotate(90deg); }
 .k-box { display: flex; } .k-box .tx { flex: 1; min-width: 0; padding: .3em .45em; line-height: 1.32; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--t); border-radius: .25em .4em .3em .35em; }
 .tx.f-hand { font-family: var(--hand); } .tx.f-brush { font-family: var(--brush); line-height: 1.15; } .f-type { font-family: "American Typewriter", "Courier New", monospace; } .f-serif { font-family: ui-serif, "New York", Georgia, serif; } .chip.f-brush { font-family: var(--brush); font-size: 18px; }
-.tx.al-c { text-align: center; } .tx.al-r { text-align: right; } .tx .sub { font-size: inherit; opacity: .7; } .tx.b-paper { background: #fff; border: .35cqw solid var(--mink); --ink: #2E2147; } .tx.b-lines { background: #fff repeating-linear-gradient(transparent 0 calc(1.32em - 1px), #DCD2F2 calc(1.32em - 1px) 1.32em) 0 .3em; border: .35cqw solid var(--mink); --ink: #2E2147; }
-.tx.b-note { background: var(--c); --ink: #2E2147; box-shadow: .5cqw .7cqw 0 rgb(20 14 40 / .16); } .tx textarea { display: block; padding: 0; margin: 0; border: 0; border-radius: 0; background: none; color: inherit; font-family: inherit; font-weight: inherit; line-height: inherit; text-align: inherit; resize: none; overflow: hidden; outline: none; transform-origin: 0 0; user-select: text; -webkit-user-select: text; }
-.el.editing { outline: 2px solid var(--ink); outline-offset: 4px; z-index: 4; cursor: text; }
+.tx.al-c { text-align: center; } .tx.al-r { text-align: right; } .tx .sub { font-size: inherit; opacity: .7; } .tx.b-paper { background: #fff; border: .076em solid var(--mink); --ink: #2E2147; } .tx.b-lines { background: #fff repeating-linear-gradient(transparent 0 calc(1.32em - 1px), #DCD2F2 calc(1.32em - 1px) 1.32em) 0 .3em; border: .076em solid var(--mink); --ink: #2E2147; }
+.tx.b-note { background: var(--c); --ink: #2E2147; box-shadow: .11em .15em 0 rgb(20 14 40 / .16); } .tx textarea { display: block; padding: 0; margin: 0; border: 0; border-radius: 0; background: none; color: inherit; font-family: inherit; font-weight: inherit; line-height: inherit; text-align: inherit; resize: none; overflow: hidden; outline: none; transform-origin: 0 0; user-select: text; -webkit-user-select: text; }
+.el.editing { outline: calc(2px / var(--z, 1)) solid var(--ink); outline-offset: calc(4px / var(--z, 1)); z-index: 4; cursor: text; }
 
 /* the closed Duo: the clock pill hangs into the top right corner, so pages flow round it and the tools sit under it */
 [data-fold] .lf.flow::before { content: ""; float: right; width: 64px; height: 226px; } [data-fold] .lf.flow > *, [data-fold] .lf.flow .leafpage > * { max-width: none; } [data-fold] .lf .under { clear: right; } [data-fold] .index li { display: flow-root; } [data-fold] .lf .leafpage .write { border: 0; padding: 0 2px; border-radius: 0; background-color: transparent; }
-[data-fold] :is(.kit, .panes) { padding-top: 230px; } [data-fold] .lf .leafpage > header { display: flow-root; } [data-fold]:has([data-mode=pick]) .kit { gap: 0; } [data-fold] [data-mode=pick] .kit .tool { min-height: 46px; } [data-fold] .covering { padding-right: 0; }
+[data-fold] .lf .leafpage > header { display: flow-root; } [data-fold] .covering { padding-right: 0; }
 /* open like a book, or sideways: two pages with the fold or the binding between them */
 :is([data-lay=two], [data-lay=wide]) .leaves:has(.left) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-radius: 16px; padding: 6px 8px 8px; } :is([data-lay=two], [data-lay=wide]) .lf.left { border-radius: 12px 3px 3px 12px; }
 .lf.left::after { left: auto; right: 0; background: linear-gradient(270deg, rgb(46 33 71 / .2), rgb(46 33 71 / .06) 45%, transparent); } .lf.left.flow, .lf.left.front { padding: 16px 26px 24px 16px; } .lf.left:is(.flow, .front) { background-image: linear-gradient(270deg, rgb(46 33 71 / .2), rgb(46 33 71 / .06) 12px, transparent 26px), radial-gradient(var(--dot) 1.1px, transparent 1.5px); }
@@ -608,7 +621,7 @@ button.garland { width: 100%; min-height: 46px; align-items: center; } .garland 
 
 /* a page turning: flat pictures of the pages, each its own layer, moved only by transform and opacity */
 .turning { position: fixed; inset: 0; z-index: 7; pointer-events: none; overflow: hidden; user-select: none; -webkit-user-select: none; }
-.turning > * { position: absolute; } .turning .leafing, .turning .dim { will-change: transform, opacity; } .strip { overflow: hidden; will-change: transform, opacity; } .strip > .sheetof { position: absolute; } .strip .lf::after { opacity: .5; } .strip.edge::after { content: ""; position: absolute; inset: 0 0 0 auto; width: 1.5px; background: var(--dot); } .strip.edge.other::after { inset: 0 auto 0 0; } .strip:has(> .sheetof > .blank)::before { content: ""; position: absolute; inset: 0; z-index: 2; background: linear-gradient(270deg, rgb(20 12 40 / .1), transparent); } .keeping { visibility: hidden; }
+.turning > * { position: absolute; } .toolpic { margin: 0 !important; position: absolute; z-index: 1; display: grid; } .turning .leafing, .turning .dim { will-change: transform, opacity; } .strip { overflow: hidden; will-change: transform, opacity; } .strip > .sheetof { position: absolute; } .strip .lf::after { opacity: .5; } .strip.edge::after { content: ""; position: absolute; inset: 0 0 0 auto; width: 1.5px; background: var(--dot); } .strip.edge.other::after { inset: 0 auto 0 0; } .strip:has(> .sheetof > .blank)::before { content: ""; position: absolute; inset: 0; z-index: 2; background: linear-gradient(270deg, rgb(20 12 40 / .1), transparent); } .keeping { visibility: hidden; }
 .cast { overflow: hidden; border-radius: 12px; z-index: 2; } .cast i { position: absolute; inset: 0; opacity: 0; will-change: transform, opacity; } .cast.right i { transform-origin: 0 50%; background: linear-gradient(90deg, rgb(20 12 40 / .5), rgb(20 12 40 / .26) 45%, transparent); } .cast.left i { transform-origin: 100% 50%; background: linear-gradient(270deg, rgb(20 12 40 / .5), rgb(20 12 40 / .3) 60%, transparent); } .turning .halfbook { overflow: hidden; } .turning .sheetof > .lf { width: 100%; height: 100%; } .turning .lf { overflow: hidden; background-attachment: scroll !important; }
 .dim { position: absolute; inset: 0; z-index: 3; opacity: 0; background: rgb(24 16 48); border-radius: 12px; pointer-events: none; } .turning .el.sel { outline: 0; }
 [data-opening] #app .leaves { clip-path: inset(-6px -6px -6px 50%); } .bbar { transition: opacity .25s; } [data-closing] #app .leaves { visibility: hidden; } [data-opening] .bbar { opacity: 0; transition: none; }

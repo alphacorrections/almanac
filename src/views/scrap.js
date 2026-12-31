@@ -1,17 +1,20 @@
-// The free side of a journal entry: text boxes, photos, stickers, tape and doodles, placed by hand.
-// Places are in page units. The page is 1000 wide and 1300 tall, whatever size the screen is.
+// What's placed by hand in the journal: text boxes, photos, stickers, tape and doodles, anywhere on either page.
+// Places are in page units: a page is 1000 wide on every screen, and as tall as it needs to be. A thing belongs to the free page, or to
+// the writing page (pg: "w"). There it's measured from the part it was put next to (at: which part, ch: which letter of the writing, o:
+// how far down that was then). surface.js works out where that is now. Whatever hangs over the fold is drawn on both pages.
 import { ic } from "../icons.js";
 import { lay } from "../layout.js";
 import { madeArt } from "../mine.js";
 import { sigOf } from "../morph.js";
 import { S, btn, chip, esc, round } from "../ui.js";
 import { HEX, STICKERS } from "./stickers.js";
-import { BRUSHES, INKS, WIDTHS, inkArt, inkCached, inkDefs, inkOf } from "./inks.js";
+import { BRUSHES, INKS, WIDTHS, boundsOf, inkArt, inkCached, inkDefs, inkOf } from "./inks.js";
 
 export const TAPES = ["pink", "butter", "mint", "sky", "lilac", "coral"];
 /** How big each kind of thing may get, in page units. For words it's the size of the letters. */
-export const SIZES = { photo: [180, 1000, 520], sticker: [70, 600, 190], tape: [140, 1000, 380], text: [30, 240, 76], box: [120, 980, 470] };
-export const sizeOf = (e) => (e.k === "sticker" && e.s === "my" ? [70, 1000, 280] : SIZES[e.k]);
+export const SIZES = { photo: [180, 1900, 520], sticker: [70, 1300, 190], tape: [140, 2000, 380], text: [30, 400, 76], box: [120, 1500, 470] };
+/** The smallest and biggest it can be made. Zoomed in, things can go smaller, and one that's already smaller is never pushed up. */
+export const sizeOf = (e) => { const [lo, hi, w] = e.k === "sticker" && e.s === "my" ? [70, 1900, 280] : SIZES[e.k]; return [Math.min(lo / (S.jr.z || 1), +e.w || lo), hi, w]; };
 /** Text boxes: how the letters look, how big they can be, and what's behind them. */
 export const HANDS = { hand: "Handwriting", brush: "Brush", type: "Typewriter", serif: "Book" };
 export const LETTERS = [24, 150, 46];
@@ -34,8 +37,18 @@ export const stickerName = (s) => (String(s).startsWith("my:") ? (made(s) || {})
 export function firstEmoji(t) { const parts = Intl.Segmenter ? [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(t)].map((x) => x.segment) : [...t]; return parts.find((x) => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(x) && x.length <= 24) || ""; }
 const dot = (act, c, on) => `<button type="button" class="ink-dot" data-act="${act}" data-v="${c}" aria-pressed="${on}" aria-label="${c === "ink" ? "dark" : c}" style="--c:var(--${c})"></button>`;
 
-function piece(e, sel, edit, sig) {
-  const x = +e.x || 0, y = +e.y || 0, w = +e.w || 100, at = `left:${x / 10}%;top:${y / 13}%;transform:translate(-50%,-50%) rotate(${+e.r || 0}deg)`;
+export const pageOf = (e) => (e.pg === "w" ? "w" : "f");
+const PARTS = ["head", "good", "ask", "text"];
+export const partOf = (e) => (pageOf(e) === "w" && PARTS.includes(e.at) ? e.at : "");
+/** Where a thing sits, as styles. over is the other page, when it hangs across the fold onto it. */
+export function seatOf(e, over = "") {
+  const x = (+e.x || 0) + (over ? (pageOf(e) === "w" ? -1000 : 1000) : 0), parts = [`${(+e.y || 0) / 10}cqw`]; if (partOf(e)) parts.unshift(`var(--p, ${(+e.o || 0) / 10}cqw)`); if (over) parts.push("var(--gap, 0px)");
+  return { left: `${x / 10}%`, top: parts.length > 1 ? `calc(${parts.join(" + ")})` : parts[0], transform: `translate(-50%,-50%) rotate(${+e.r || 0}deg)` };
+}
+/** Does it hang over the fold? half is how far it reaches to either side, turned or not. */
+const crosses = (e) => { const w = e.k === "text" ? String(e.t || "").length * (+e.w || 76) * 0.5 : +e.w || 100, h = e.k === "box" ? +e.h || 100 : e.k === "photo" ? w * (+e.ar || 1) + 40 : e.k === "tape" ? 60 : e.v ? (w * e.v[1]) / e.v[0] : w, t = ((+e.r || 0) * Math.PI) / 180, half = (Math.abs(Math.cos(t)) * w + Math.abs(Math.sin(t)) * h) / 2; return pageOf(e) === "w" ? +e.x + half > 1004 : +e.x - half < -4; };
+function piece(e, sel, edit, sig, over = "") {
+  const w = +e.w || 100, seat = seatOf(e, over), tiny = { photo: 180, tape: 140 }[e.k], at = `left:${seat.left};top:${seat.top};transform:${seat.transform}${tiny && w < tiny ? `;--k:${Math.round((w / tiny) * 1000) / 1000}` : ""}`;
   let inner, size = `width:${w / 10}%`, name;
   if (e.k === "photo") {
     const src = S.jr.pics.get(e.b), ratio = `aspect-ratio:${Math.round(1000 / (+e.ar || 1)) / 1000}`; if (!src) S.jr.need.add(e.b);
@@ -47,14 +60,18 @@ function piece(e, sel, edit, sig) {
     size = `width:${w / 10}%;min-height:${(+e.h || 80) / 10}cqw`; name = `Text: ${(e.t || "empty").slice(0, 60)}`;
     inner = `<div class="${look}" style="${css}">${edit ? `<textarea id="box-edit" data-box="${esc(e.id)}" aria-label="Text" maxlength="2000" rows="1">${esc(e.t || "")}</textarea>` : e.t ? esc(e.t) : '<span class="sub">Tap to write</span>'}</div>`;
   } else { inner = `<span class="${e.f === "hand" ? "hand" : "brush"}"${TAPES.includes(e.c) ? ` style="--c:var(--${e.c})"` : ""}>${esc(e.t)}</span>`; size = `font-size:${w / 10}cqw`; name = `Words: ${e.t}`; }
+  if (over) return `<div class="el twin k-${e.k}" data-twin="${esc(e.id)}" data-key="tw${esc(e.id)}"${sig ? ` data-sig="${sig}"` : ""} aria-hidden="true" style="${at};${size}">${inner}</div>`;
   return `<div class="el k-${e.k}${sel ? " sel" : ""}${edit ? " editing" : ""}" data-el="${esc(e.id)}" data-key="el${esc(e.id)}"${sig ? ` data-sig="${sig}"` : ""} role="button" tabindex="0" aria-pressed="${sel}" aria-label="${esc(name)}" style="${at};${size}">${inner}</div>`;
 }
 
-/** The tools for the free page. They sit under it, or down its side where the screen is short. */
+/** The tools, for both pages. They sit under the book, or down the side when the screen is short. */
 function kit(A, inks, big) {
   const tool = (v, icon, name) => `<button type="button" class="tool" data-act="scrap-tool" data-v="${v}">${ic(icon, 22)}<span>${name}</span></button>`, undo = A.past.length || inks ? `<button type="button" class="tool" data-act="ink-undo">${ic("undo", 22)}<span>Undo</span></button>` : "";
-  if (A.tool) { const erase = A.tool === "erase"; return `<div class="kit drawing" role="group" aria-label="Drawing"><button type="button" class="tool" data-act="scrap-tool" data-v="${erase ? "draw" : "erase"}" aria-pressed="${erase}">${ic("rub", 22)}<span>Eraser</span></button>${undo}<button type="button" class="tool strong" data-act="scrap-tool" data-v="">${ic("check", 22, 3)}<span>Done</span></button></div>`; }
-  return `<div class="kit" role="group" aria-label="Add to the page">${tool("text", "type", "Text")}${tool("sticker", "smile", "Stickers")}<label class="tool filechip">${ic("image", 22)}<span>Photo</span><input type="file" id="scrap-file" accept="image/*" class="sr"></label>${tool("tape", "tape", "Tape")}${tool("draw", "pen", "Draw")}${lay === "two" && !big && !document.documentElement.hasAttribute("data-short") ? `<button type="button" class="tool" data-act="jr-big" aria-label="Make the free page bigger">${ic("expand", 22)}<span>Bigger</span></button>` : ""}</div>`;
+  const fit = S.jr.z > 1 ? `<button type="button" class="tool fit" data-act="jr-fit" aria-label="Fit the page to the screen">${ic("shrink", 22)}<span>Fit page</span></button>` : "";
+  if (A.tool === "text") return `<div class="kit aiming" role="group" aria-label="Writing"><p>Tap where you want to write</p>${fit}<button type="button" class="tool strong" data-act="scrap-tool" data-v="">${ic("x", 22, 3)}<span>Cancel</span></button></div>`;
+  if (A.tool) { const erase = A.tool === "erase"; return `<div class="kit drawing" role="group" aria-label="Drawing"><button type="button" class="tool" data-act="pens" aria-pressed="${!!A.pens}">${ic("pen", 22)}<span>Pens</span></button><button type="button" class="tool" data-act="scrap-tool" data-v="${erase ? "draw" : "erase"}" aria-pressed="${erase}">${ic("rub", 22)}<span>Eraser</span></button>${undo}${fit}<button type="button" class="tool strong" data-act="scrap-tool" data-v="">${ic("check", 22, 3)}<span>Done</span></button></div>`; }
+  const bigger = !fit && lay === "two" && !big && !document.documentElement.hasAttribute("data-short");
+  return `<div class="kit" role="group" aria-label="Add to the page">${tool("text", "type", "Text")}${tool("sticker", "smile", "Stickers")}<label class="tool filechip">${ic("image", 22)}<span>Photo</span><input type="file" id="scrap-file" accept="image/*" class="sr"></label>${tool("tape", "tape", "Tape")}${tool("draw", "pen", "Draw")}<button type="button" class="tool" data-act="jr-more" aria-label="Add two more pages to this day">${ic("pages", 22)}<span>More pages</span></button>${fit}${bigger ? `<button type="button" class="tool" data-act="jr-big" aria-label="Make the free page bigger">${ic("expand", 22)}<span>Bigger</span></button>` : ""}</div>`;
 }
 function pens(A) {
   const wave = "M8 26L18 14L30 30L42 14L54 28L60 18", erase = A.tool === "erase";
@@ -73,19 +90,36 @@ function picks(e, A) {
   return `<div class="tray selbar"><div class="swipe" role="group" aria-label="Change what’s picked">${box ? round("el-words", A.edit ? "check" : "pen", A.edit ? "Done writing" : "Write in it") : e.k === "text" ? round("el-words", "pen", "Change the words") : e.s === "my" ? round("el-redraw", "pen", "Change this drawing") : ""}${round("el-size", "minus", "Smaller", { n: -1 })}${round("el-size", "plus", "Bigger", { n: 1 })}${round("el-turn", "turnl", "Turn left", { n: -15 })}${round("el-turn", "turn", "Turn right", { n: 15 })}${round("el-front", "up", "Bring to the front")}${round("el-copy", "copy", "Make another")}${round("el-del", "trash", "Take it off the page")}</div>${more}</div>`;
 }
 /** What's on the page already and hasn't changed since is only named, not drawn and compared again. A full page has thousands of parts. */
-function drawnAlready(id) {
-  const now = new Map(), box = document.querySelector(`#app .book [data-key="lf-f-${CSS.escape(id)}"] #spage`); if (box) for (const n of box.querySelectorAll("[data-sig]")) now.set(n.dataset.key, n.dataset.sig);
+const onPage = (id, page) => document.querySelector(`#app .book [data-key="lf-${page}-${CSS.escape(id)}"] .spage`);
+function drawnAlready(id, page) {
+  const now = new Map(), box = onPage(id, page); if (box) for (const n of box.querySelectorAll("[data-sig]")) now.set(n.dataset.key, n.dataset.sig);
   return (tag, key, from, make) => { const sig = sigOf(from); return now.get(key) === sig ? `<${tag} data-key="${key}" data-same></${tag}>` : make(sig); };
 }
-export function freePage(p, big = false) {
-  const A = S.jr.art, art = p.art || [], sel = art.find((e) => e.id === A.sel && e.k !== "ink"), inks = art.filter((e) => e.k === "ink"), now = { b: A.b, c: A.ink, sw: A.sw }, paper = Object.hasOwn(PAPERS, p.paper || "") ? p.paper || "dots" : "dots";
-  const same = drawnAlready(p.id), thing = (e) => { const on = e === sel, edit = on && A.edit; if (edit) return piece(e, on, edit); if (e.k === "photo" && !S.jr.pics.get(e.b)) S.jr.need.add(e.b); return same("div", `el${esc(e.id)}`, `${JSON.stringify(e)}${on}${e.k === "photo" ? S.jr.pics.get(e.b) : ""}`, (sig) => piece(e, on, false, sig)); };
-  return `<section class="lf right fpage${big ? " big" : ""}" data-key="lf-f-${esc(p.id)}" aria-label="Free page">
-    <div class="stagebox"><div class="fit"><div class="spage pp-${paper}${A.tool ? " draw" : ""}${sel ? " picking" : ""}" id="spage">
-      <svg class="inks" viewBox="0 0 1000 1300" aria-hidden="true"><defs>${inkDefs([...inks, now])}</defs>${inks.map((e) => same("g", `i${esc(e.id)}`, e.id, (sig) => `<g data-key="i${esc(e.id)}" data-sig="${sig}">${inkCached(e)}</g>`)).join("")}</svg>
-      <svg class="inks live" viewBox="0 0 1000 1300" aria-hidden="true"><g id="ink-live"></g></svg>
-      <div class="things" data-key="things">${art.filter((e) => e.k !== "ink").map(thing).join("")}</div>
-      ${art.length || A.tool ? "" : `<p class="hint">This page is all yours. Tap Text to write anywhere, or add stickers, photos and tape. Then drag them where you want.</p>`}
-    </div>${sel && !A.edit ? `<div class="frame" id="frame" data-for="${esc(sel.id)}" aria-hidden="true"><i class="grip spin" data-grip="spin">${ic("turn", 15, 2.6)}</i><i class="grip size" data-grip="size">${ic("expand", 15, 2.6)}</i></div>` : ""}</div></div>
-    ${sel && !A.tool && sel.k === "box" ? panes(A) : kit(A, inks.length, big)}${A.tool ? pens(A) : sel ? picks(sel, A) : ""}</section>`;
+/** Everything placed by hand on one page: page is "w" for the writing page, "f" for the free one. */
+export function placed(p, page) {
+  const A = S.jr.art, art = p.art || [], same = drawnAlready(p.id, page), now = { b: A.b, c: A.ink, sw: A.sw }, inks = [], things = [], lines = [];
+  for (const e of art) {
+    const home = pageOf(e) === page, over = home ? "" : page;
+    if (e.k === "ink") {
+      const z = +e.z || 1, [l, , r] = boundsOf(e); if (!home && (pageOf(e) === "w" ? r / z < 1000 : l > 0)) continue; inks.push(e);
+      const down = [partOf(e) ? `var(--t, ${+e.o || 0})` : "", +e.y || "", over ? "var(--ugap, 0)" : ""].filter(Boolean).join(" + "), side = over ? (pageOf(e) === "w" ? -1000 : 1000) : 0, key = `${over ? "t" : ""}i${esc(e.id)}`;
+      const move = down || side || z > 1 ? ` style="transform:translate(${side}px,calc((${down || 0}) * 1px))${z > 1 ? ` scale(${Math.round(1e5 / z) / 1e5})` : ""}"` : ""; lines.push(same("g", key, `${e.b}|${e.c}|${e.sw}|${e.d}${move}`, (sig) => `<g data-key="${key}" data-sig="${sig}"${move}>${inkCached(e)}</g>`)); continue;
+    }
+    if (!home && !crosses(e)) continue; const on = home && e.id === A.sel, edit = on && A.edit; if (edit) { things.push(piece(e, on, edit)); continue; }
+    const pic = e.k === "photo" ? S.jr.pics.get(e.b) : ""; if (e.k === "photo" && !pic) S.jr.need.add(e.b);
+    things.push(same("div", `${over ? "tw" : "el"}${esc(e.id)}`, `${JSON.stringify(e)}${on}${pic}`, (sig) => piece(e, on, false, sig, over)));
+  }
+  const was = onPage(p.id, page), long = was && was.getAttribute("style"), paper = Object.hasOwn(PAPERS, p.paper || "") ? p.paper || "dots" : "dots", sel = art.some((e) => e.id === A.sel && e.k !== "ink");
+  return `<div class="spage${page === "f" ? ` pp-${paper}` : " onwrite"}${A.tool ? (A.tool === "text" ? " aim" : " draw") : ""}${sel ? " picking" : ""}" id="${page === "f" ? "spage" : "wpage"}" data-key="${page}page"${long ? ` style="${esc(long)}"` : ""}>
+      <svg class="inks" viewBox="0 0 1000 1000" aria-hidden="true"><defs>${inkDefs([...inks, ...(A.tool === "draw" ? [now] : [])])}</defs>${lines.join("")}</svg>
+      <div class="things" data-key="things">${things.join("")}</div>
+      ${page === "f" && !art.length && !A.tool ? `<p class="hint">This page is all yours, and you can add to the one beside it too. Double-tap to write anywhere. Add stickers, photos and tape, and drag them where you want. Pinch to zoom in for tiny writing.</p>` : ""}</div>`;
+}
+export const freePage = (p, big = false) => `<section class="lf right fpage${big ? " big" : ""}" data-key="lf-f-${esc(p.id)}" aria-label="Free page"><div class="sheetbox">${placed(p, "f")}</div></section>`;
+/** The handles of whatever is picked. They're over the book, not in it, so they can be reached even when it's at the edge of a page. */
+export const handles = (p) => { const A = S.jr.art, sel = (p.art || []).find((e) => e.id === A.sel && e.k !== "ink"); return sel && !A.edit && !A.tool ? `<div class="frame" id="frame" data-for="${esc(sel.id)}" data-key="frame" aria-hidden="true"><i class="edge"></i><i class="grip spin" data-grip="spin">${ic("turn", 15, 2.6)}</i><i class="grip size" data-grip="size">${ic("expand", 15, 2.6)}</i></div>` : ""; };
+/** What's under the book: the tools, and above them the choices for what's picked or for the pen, floating over the page that isn't being used. */
+export function dock(p, big, spread) {
+  const A = S.jr.art, art = p.art || [], sel = art.find((e) => e.id === A.sel && e.k !== "ink"), used = sel ? pageOf(sel) : A.side, over = spread ? (used === "w" ? "right" : "left") : "whole", inner = A.tool === "draw" || A.tool === "erase" ? (A.pens ? pens(A) : "") : sel ? picks(sel, A) : "";
+  return `${inner ? `<div class="panel over-${over}" data-key="panel">${inner}</div>` : ""}<div class="dock" data-key="dock">${sel && !A.tool && sel.k === "box" ? panes(A) : kit(A, art.some((e) => e.k === "ink"), big)}</div>`;
 }

@@ -248,6 +248,14 @@ def tap(p, sel):
     p.mouse.click(x, y)
 
 
+def write(p, words, x=0.3, y=0.3, page="#spage"):
+    """Taps Text, then a spot on a page, and types there."""
+    p.click("[data-act=scrap-tool][data-v=text]")
+    r = p.eval_on_selector(page, "(e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width]; }")
+    p.mouse.click(r[0] + r[2] * x, r[1] + r[2] * y)
+    p.keyboard.type(words)
+
+
 def saved(p):
     return see(p, "#jr-state", "Saved", 8000)
 
@@ -286,10 +294,10 @@ def scrap(b, store):
     p.mouse.up()
     c = piece(p, ".el.k-sticker")
     wide = p.eval_on_selector("#spage", "(e) => e.getBoundingClientRect().width")
-    ok(abs((c["left"] - b2["left"]) / 100 * wide - 60) < 3 and abs((c["top"] - b2["top"]) / 100 * wide * 1.3 - 90) < 3, "dragging a picked thing moves it with the finger", f"{b2} -> {c}")
+    ok(abs((c["left"] - b2["left"]) / 100 * wide - 60) < 3 and abs((c["top"] - b2["top"]) / 100 * wide - 90) < 3, "dragging a picked thing moves it with the finger", f"{b2} -> {c}")
 
-    # two fingers anywhere on the page size it and turn it
-    p.evaluate("""() => { const el = document.querySelector('#spage'), r = el.getBoundingClientRect(), at = (id, type, x, y) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, bubbles: true, cancelable: true, clientX: r.x + x, clientY: r.y + y }));
+    # two fingers either side of it size it and turn it
+    p.evaluate("""() => { const el = document.querySelector('#spage'), q = document.querySelector('.el.k-sticker').getBoundingClientRect(), r = { x: q.x + q.width / 2 - 150, y: q.y + q.height / 2 - 300 }, at = (id, type, x, y) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, bubbles: true, cancelable: true, clientX: r.x + x, clientY: r.y + y }));
       at(11, 'pointerdown', 100, 300); at(12, 'pointerdown', 200, 300); at(12, 'pointermove', 300, 400); at(12, 'pointerup', 300, 400); at(11, 'pointerup', 100, 300); }""")
     e = piece(p, ".el.k-sticker")
     ok(abs(e["width"] / c["width"] - 2.236) < 0.05 and abs(e["turn"] - c["turn"] - 27) < 1.5, "two fingers stretch and turn it", f"{c} -> {e}")
@@ -297,8 +305,7 @@ def scrap(b, store):
     p.click("[data-act=scrap-tool][data-v=tape]")
     p.click("[data-act=el-color][data-v=mint]")
     ok(p.query_selector(".el.k-tape.sel") is not None and "--mint" in p.get_attribute(".el.k-tape i", "style"), "tape goes on, and takes a color")
-    p.click("[data-act=scrap-tool][data-v=text]")
-    p.keyboard.type("best day <3")
+    write(p, "best day <3")
     p.click("[data-act=el-words]")
     ok(text(p, ".el.k-box") == "best day <3" and p.query_selector(".el.k-box.sel") is not None, "words go on as typed", text(p, ".el.k-box"))
     tap(p, ".el.k-box")
@@ -320,12 +327,13 @@ def scrap(b, store):
     p.keyboard.press("ArrowRight")
     p.keyboard.press("ArrowDown")
     t1 = piece(p, ".el.k-tape")
-    ok(abs(t1["left"] - t0["left"] - 2) < 0.01 and abs(t1["top"] - t0["top"] - 20 / 13) < 0.01, "from a keyboard, Enter picks a thing and the arrows move it", f"{t0} -> {t1}")
+    ok(abs(t1["left"] - t0["left"] - 2) < 0.01 and abs(t1["top"] - t0["top"] - 2) < 0.02, "from a keyboard, Enter picks a thing and the arrows move it", f"{t0} -> {t1}")
 
     p.click("[data-act=scrap-tool][data-v=draw]")
     p.click("[data-act=ink-color][data-v=pink]")
     p.click('[data-act=ink-size][data-v="18"]')
     sx, sy, sw, sh = p.eval_on_selector("#spage", BOX)
+    sy -= 60   # clear of the pens
     for dy in (0, 40):
         p.mouse.move(sx - 120, sy + 80 + dy)
         p.mouse.down()
@@ -839,8 +847,9 @@ def studio(b, store):
     audit(p, "the pens")
     colors = ["ink", "berry", "sky", "butter", "ocean", "tomato", "pink", "ink", "grape", "coral", "forest", "sunny", "red", "lilac", "mint", "cocoa", "teal", "sky"]
     for i, (n, c) in enumerate(zip(names, colors)):
-        p.evaluate("([n, c]) => { document.querySelector(`[data-act=ink-brush][data-v=${n}]`).click(); document.querySelector(`[data-act=ink-color][data-v=${c}]`).click(); document.querySelector('[data-act=ink-size][data-v=\"9\"]').click(); }", [n, c])
+        p.evaluate("([n, c]) => { if (!document.querySelector('[data-act=ink-brush]')) document.querySelector('[data-act=pens]').click(); document.querySelector(`[data-act=ink-brush][data-v=${n}]`).click(); document.querySelector(`[data-act=ink-color][data-v=${c}]`).click(); document.querySelector('[data-act=ink-size][data-v=\"9\"]').click(); }", [n, c])
         box = p.locator("#spage").bounding_box()
+        box["height"] = min(box["height"], p.locator(".panel").bounding_box()["y"] - box["y"])
         x, y, w = box["x"] + 14 + (i % 2) * box["width"] / 2, box["y"] + 20 + (i // 2) * box["height"] / 9.6, box["width"] / 2 - 34
         p.mouse.move(x, y)
         p.mouse.down()
@@ -1006,7 +1015,7 @@ def night(b, store):
         p.click("[data-act=jr-over]")
     p.wait_for_selector(".spage .k-sticker")
     tap(p, ".el.k-box")
-    low = p.evaluate(CONTRAST, [".k-box .tx", ".fpage .chip", ".fpage .tool"])
+    low = p.evaluate(CONTRAST, [".k-box .tx", ".panel .chip", ".dock .tool"])
     ok(not low, "night: the scrapbook's words stand out too", str(low))
     audit(p, "night, scrapbook page")
     snap(p, "91-night-scrapbook")
@@ -1087,16 +1096,16 @@ def hands(b, store):
     p.mouse.move(x + 20, y + 20, steps=4)
     p.evaluate("dispatchEvent(new Event('online'))")   # a sync, right in the middle
     p.wait_for_timeout(900)
-    held = at(star)
+    held = at(".hand .el")
     ok(p.evaluate("seen") == 0 and p.locator(".el.held").count() == 1, "nothing on the page is redrawn while it's held", str(p.evaluate("seen")))
     ok(near(held, x + 20, y + 20), "it's right under the finger", f"{held} {x} {y} {w}")
     p.mouse.up()
     ok(p.locator(".el.held").count() == 0 and near(at(star), x + 20, y + 20), "and set down there")
-    ok(p.evaluate("getComputedStyle(document.querySelector('#frame')).visibility") == "visible" and near(at("#frame"), x + 20, y + 20, 3), "with its handles back around it")
+    ok(p.evaluate("getComputedStyle(document.querySelector('#frame')).visibility") == "visible" and near(at("#frame .edge"), x + 20, y + 20, 3), "with its handles back around it")
 
     x, y, w, _ = at(star)   # two fingers: it goes where they go
     touch([1, "pointerdown", x - 20, y], [2, "pointerdown", x + 20, y], [1, "pointermove", x - 60, y - 60], [2, "pointermove", x + 20, y - 60], [2, "pointerup", x + 20, y - 60])
-    a = at(star)
+    a = at(".hand .el")
     ok(near(a, x - 20, y - 60, 3) and abs(a[2] / w - 2) < 0.12, "two fingers move it as well as sizing it", f"{a} from {x} {y} {w}")
     touch([1, "pointermove", x - 90, y - 90], [1, "pointerup", x - 90, y - 90])
     ok(near(at(star), x - 50, y - 90, 3), "and the finger that's left carries on", str(at(star)))
@@ -1150,16 +1159,16 @@ def hands(b, store):
     p.click("[data-act=scrap-tool][data-v=draw]")
     r = p.eval_on_selector("#spage", "(e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }")
     line = [[1, "pointermove", r[0] + r[2] / 2 + math.cos(i / 9) * (20 + i / 8), r[1] + r[3] / 2 + math.sin(i / 9) * (20 + i / 8)] for i in range(760)]
-    was = p.locator("#spage .inks:not(.live) > g").count()
+    was = p.locator("#spage .inks > g").count()
     touch([1, "pointerdown", *line[0][2:]], *line)
     p.wait_for_timeout(80)
     ok(p.locator("#ink-live path").count() >= 2, "a very long line keeps going")
     touch([1, "pointerup", *line[-1][2:]])
-    n = p.locator("#spage .inks:not(.live) > g").count()
-    pts = p.evaluate("[...document.querySelectorAll('#spage .inks:not(.live) > g')].slice(%d).reduce((a, g) => a + (g.innerHTML.match(/Q/g) || []).length, 0)" % was)
+    n = p.locator("#spage .inks > g").count()
+    pts = p.evaluate("[...document.querySelectorAll('#spage .inks > g')].slice(%d).reduce((a, g) => a + (g.innerHTML.match(/Q/g) || []).length, 0)" % was)
     ok(n >= was + 2 and pts > 420, "and all of it stays", f"{n} {was} {pts}")
     p.click("[data-act=ink-undo]")
-    ok(p.locator("#spage .inks:not(.live) > g").count() == was, "as one thing to undo")
+    ok(p.locator("#spage .inks > g").count() == was, "as one thing to undo")
     p.click("[data-act=scrap-tool][data-v='']")
     ok(saved(p), "saved again")
 
@@ -1363,7 +1372,9 @@ def order(b, store):
             q.wait_for_selector(".sheet", state="detached")
             if k == "frame":
                 fx, fy, fw, fh = q.eval_on_selector('.el[aria-label^="Wildflower"]', "(e) => [e.getBoundingClientRect()].map((r) => [r.x, r.y, r.width, r.height])[0]")
-                q.mouse.click(fx + fw * 0.3, fy + fh * 0.86)
+                low = q.evaluate("(() => { const p = document.querySelector('.panel.over-whole'); return p ? p.getBoundingClientRect().top : document.querySelector('.desk').getBoundingClientRect().bottom; })()") - 14
+                others = q.eval_on_selector_all(".el.k-sticker:not([aria-label^=Wild])", "(l) => l.map((e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })")
+                q.mouse.click(*max(((fx + fw * a / 100, min(fy + fh * b / 100, low)) for a in range(25, 80, 10) for b in range(20, 85, 5)), key=lambda c: min(math.dist(c, o) for o in others)))
                 gone = q.locator('.el[aria-pressed="true"]').count() == 0
                 fx, fy, fw, fh = q.eval_on_selector('.el[aria-label^="Wildflower"]', "(e) => [e.getBoundingClientRect()].map((r) => [r.x, r.y, r.width, r.height])[0]")   # the page may have grown with the tools gone
                 others = q.eval_on_selector_all(".el.k-sticker:not([aria-label^=Wild])", "(l) => l.map((e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })")

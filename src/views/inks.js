@@ -73,6 +73,8 @@ const art = new Map();   // drawing a full page again shouldn't mean working eve
 export function inkCached(e) { const k = `${e.b || ""}|${e.c}|${e.sw}|${e.d}`; if (!art.has(k)) { if (art.size > 600) art.clear(); art.set(k, inkArt(e)); } return art.get(k); }
 const read = new WeakMap();   // each line's points, and the box they fit in, worked out once. Rubbing out asks about every line on the page many times a second.
 const lineOf = (e) => { let l = read.get(e); if (!l || l.d !== e.d) { const p = pointsOf(e.d), xs = p.map((q) => q[0]), ys = p.map((q) => q[1]); read.set(e, (l = { d: e.d, p, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] })); } return l; };
+/** The box a line fits in: left, top, right, bottom. */
+export const boundsOf = (e) => lineOf(e).box;
 /** Does a finger at x, y touch this line? */
 export function touches(e, x, y, reach) {
   const { p, box } = lineOf(e), far = reach + (+e.sw || 6) * (STAMP[e.b] ? 1.4 : 0.8);
