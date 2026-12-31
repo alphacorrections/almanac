@@ -7,7 +7,7 @@
 //   - Each side is a flat layer of its own. The front of the page folds up to edge-on, then the back folds down from there.
 //     No preserve-3d and no backface-visibility: Safari drops both inside anything that scrolls or clips.
 //   - Only transform and opacity move, so the phone can run it without this script.
-const FAR = "perspective(2100px)", IN = "cubic-bezier(.12,0,.39,0)", OUT = "cubic-bezier(.61,1,.88,1)", BOTH = "cubic-bezier(.37,0,.63,1)", DIM = 0.3;
+const FAR = "perspective(2100px)", IN = "cubic-bezier(.12,0,.39,0)", OUT = "cubic-bezier(.61,1,.88,1)", BOTH = "cubic-bezier(.37,0,.63,1)", DIM = 0.14;
 let now = null, touched = null;
 // The page keeps whatever a finger is on, because an iPhone stops reporting a drag once the thing under it leaves the page.
 for (const n of ["pointerdown", "pointerup", "pointercancel"]) document.addEventListener(n, (e) => { touched = n === "pointerdown" ? e.target : null; }, true);
