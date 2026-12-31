@@ -44,8 +44,9 @@ def main():
         time.sleep(.8)
         click(act)
         f.wait()
-        gaps = [g for g, up in js("return log") if up]
-        print(f"{name:8s} {len(gaps):3d} frames, slowest {max(gaps)} ms")
+        log = js("return log")
+        wait, gaps = sum(g for g, up, on in log if up and not on), [g for g, up, on in log if on][1:]
+        print(f"{name:8s} starts after {wait:3d} ms, then {len(gaps):2d} frames, usually {sorted(gaps)[len(gaps) // 2]} ms apart, slowest {max(gaps)}")
 
     try:
         os.makedirs(SHOTS, exist_ok=True)
@@ -67,7 +68,7 @@ def main():
         click("[data-act=tab][data-tab=journal]")
         time.sleep(.5)
         fill("#pw", PASS)
-        js("window.log = []; let last = performance.now(); const f = () => { const n = performance.now(); log.push([Math.round(n - last), !!document.querySelector('.turning')]); last = n; requestAnimationFrame(f); }; requestAnimationFrame(f)")
+        js("window.log = []; let last = performance.now(); const f = () => { const n = performance.now(); log.push([Math.round(n - last), !!document.querySelector('.turning'), !!document.querySelector('.turning[data-moving]')]); last = n; requestAnimationFrame(f); }; requestAnimationFrame(f)")
         film("cover", "form[data-form=unlock] .btn", 4)
         film("forward", '.index [data-id="old-2"]')
         film("back", "[data-act=jr-index]")

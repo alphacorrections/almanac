@@ -637,7 +637,7 @@ def book(b, store):
     m.evaluate("document.getAnimations().forEach((a) => a.play())")
     m.wait_for_selector(".turning", state="detached", timeout=5000)
     m.click('.index [data-id="old-2"]')
-    m.wait_for_function("document.querySelector('.leafing') && document.getAnimations().length > 1")
+    m.wait_for_function("document.querySelector('.strip') && document.getAnimations().length > 1")
     m.evaluate("document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 250; })")
     snap(m, "145-turning", "open")
     m.evaluate("document.getAnimations().forEach((a) => a.play())")
@@ -687,7 +687,7 @@ def book(b, store):
             if slow:   # held still before letting go, so it isn't a flick
                 for _ in range(9):
                     finger("touchMove", start + by)
-        spot_of = lambda: m.evaluate("(() => { const a = document.getAnimations().filter((x) => x.effect.target.classList.contains('leafing')); return a.length ? [a[0].playState, Math.round(a[0].currentTime)] : null; })()")
+        spot_of = lambda: m.evaluate("(() => { const a = document.getAnimations().filter((x) => x.effect.target.classList.contains('strip')); return a.length ? [a[0].playState, Math.round(a[0].currentTime)] : null; })()")
         carry(x, -dx * 0.3)
         a = spot_of()
         ok(a and a[0] == "paused" and a[1] > 20, f"{size}: a page follows the finger", str(a))
@@ -748,6 +748,184 @@ def book(b, store):
         r.context.close()
 
 
+def moving(b, email, size="fold", at=DAY):
+    """A signed-in phone with animation on, unlike the others."""
+    ctx = b.new_context(viewport=dict(zip(("width", "height"), SIZES[size])), device_scale_factor=2, has_touch=True, reduced_motion="no-preference", timezone_id="America/New_York", locale="en-US")
+    ctx.add_init_script("for (const k of ['width','height']) Object.defineProperty(screen, k, { get: () => ({ width: 466, height: 678 })[k] }); Object.defineProperty(navigator, 'standalone', { get: () => true });")
+    m = ctx.new_page()
+    m.errors = []
+    m.on("pageerror", lambda e: m.errors.append(str(e)))
+    m.clock.set_fixed_time(at)
+    m.goto(APP)
+    m.wait_for_selector(".nav")
+    e2e.sign_in(m, email)
+    e2e.synced(m)
+    close(m)
+    m.wait_for_selector(".leaving", state="detached")
+    return m
+
+
+def lively(b, store):
+    """The flourishes, and coloring in with a finger."""
+    me = trackers(store, "lively@example.com")
+    mine = store.rows[uid_of(me)]
+    for i, (t, at, done) in enumerate((("Stretch", 540, True), ("Groceries", 660, True), ("Call Mom", 900, False))):
+        mine[f"k{i}"] = row(store, "task", f"k{i}", {"title": t, "date": "2026-12-29", "time": at, "dur": 30, "cat": "care", "repeat": "", "made": i, "done": done})
+    m = moving(b, me)
+    touch = m.context.new_cdp_session(m)
+    box = lambda sel: m.eval_on_selector(sel, "(e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }")
+    label = lambda leaf: m.get_attribute(f'.mk[data-id="{leaf}"]', "aria-label")
+    done = lambda leaf: m.get_attribute(f'.mk[data-id="{leaf}"]', "aria-checked") == "true"
+    clear = lambda: (m.wait_for_selector("#coloring", state="detached", timeout=6000), m.wait_for_function("!document.querySelector('#flair > i, .overdraw, .crayon')", timeout=6000))
+
+    def finger(kind, x=0, y=0):
+        touch.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if kind in ("touchEnd", "touchCancel") else [{"x": x, "y": y, "id": 1}]})
+        m.wait_for_timeout(14)
+
+    def pick_up(leaf):   # a swipe that starts on the little drawing
+        m.eval_on_selector(f'.mk[data-id="{leaf}"]', "(e) => e.scrollIntoView({ block: 'center' })")
+        m.wait_for_timeout(120)
+        x, y, w, h = box(f'.mk[data-id="{leaf}"] .art')
+        finger("touchStart", x + w / 2 - 8, y + h / 2)
+        for i in range(1, 5):
+            finger("touchMove", x + w / 2 - 8 + i * 6, y + h / 2)
+        m.wait_for_selector(".colorbox")
+        m.wait_for_timeout(240)
+        return box(".pic svg")
+
+    def scribble(c, strokes, top=0.08, gap=0.09):
+        for k in range(strokes):
+            for i in range(1, 7):
+                if not m.query_selector(".pic .overdraw") or m.query_selector("#flair i"):
+                    return k
+                f = i / 6 if k % 2 == 0 else 1 - i / 6
+                finger("touchMove", c[0] + c[2] * (0.04 + 0.92 * f), c[1] + c[3] * (top + (k + f * (1 if k % 2 == 0 else 0)) * gap))
+        return strokes
+
+    ok("Swipe across" in text(m, ".tryit"), "it says you can swipe to color")
+    c = pick_up("leaf.art")
+    ok(c[2] > 120 and not done("leaf.art"), "a swipe over a drawing picks it up, bigger", str(c))
+    inside = m.evaluate("(() => { const r = document.querySelector('.colorbox').getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()")
+    ok(inside, "all of it on the screen")
+    scribble(c, 3)
+    ok(m.evaluate("document.querySelector('.overdraw .line').getAttribute('d').length") > 60 and not done("leaf.art"), "color comes through under the finger, and a few strokes aren't enough")
+    snap(m, "160-coloring")
+    used = scribble(c, 12, top=0.3)
+    ok(used < 12 and m.locator("#flair i").count() > 5, "covering it finishes it, with a few stars", str(used))
+    finger("touchEnd")
+    clear()
+    ok(done("leaf.art") and m.locator(".tryit").count() == 0, "it's filled in for the day, and the tip goes away")
+    m.eval_on_selector('.mk[data-id="leaf.gym"]', "(e) => e.click()")
+    ok(done("leaf.gym"), "the next tap still counts")
+    m.wait_for_selector('.mk[data-id="leaf.gym"] .overdraw', timeout=2000)
+    ok(m.locator('.mk[data-id="leaf.gym"] .overdraw').count() == 1 and m.locator('.mk[data-id="leaf.gym"] .crayon').count() == 1, "a tap colors itself in")
+    snap(m, "161-tapped")
+    clear()
+    m.eval_on_selector('.mk[data-id="leaf.gym"]', "(e) => e.click()")
+    ok(not done("leaf.gym") and m.locator(".overdraw").count() == 0, "and another takes it back")
+
+    c = pick_up("leaf.water")
+    scribble(c, 1)
+    finger("touchEnd")
+    m.wait_for_timeout(500)
+    ok(m.query_selector(".colorbox") is not None, "lifting the finger leaves it there for the next stroke")
+    m.mouse.click(12, 12 if c[1] > 60 else 660)
+    m.wait_for_selector("#coloring", state="detached", timeout=4000)
+    ok(label("leaf.water") == "Water", "a tap beside it puts it back uncolored")
+    x, y, w, h = box('.mk[data-id="leaf.gym"] .art')
+    finger("touchStart", x + w / 2, y + h / 2)
+    for i in range(1, 6):
+        finger("touchMove", x + w / 2 + i, y + h / 2 - i * 12)
+    ok(m.query_selector("#coloring") is None, "going up or down is still scrolling")
+    finger("touchEnd")
+
+    c = pick_up("leaf.energy")
+    for k in range(14):
+        if text(m, ".colorbox p").startswith("3"):
+            break
+        for i in range(1, 7):
+            f = i / 6 if k % 2 == 0 else 1 - i / 6
+            finger("touchMove", c[0] + c[2] * (0.04 + 0.92 * f), c[1] + c[3] * (0.08 + (k + (f if k % 2 == 0 else 1 - f)) * 0.085))
+            if text(m, ".colorbox p").startswith("3"):
+                break
+    ok(text(m, ".colorbox p") == "3 of 5", "a 1 to 5 goes up as more of it is covered", text(m, ".colorbox p"))
+    snap(m, "162-energy")
+    finger("touchEnd")
+    clear()
+    ok(label("leaf.energy") == "Energy: 3 of 5", "and stays where you stop", label("leaf.energy"))
+    c = pick_up("leaf.water")
+    scribble(c, 14)
+    finger("touchEnd")
+    clear()
+    ok(label("leaf.water") == "Water: 1 glass", "coloring the mug adds a glass", label("leaf.water"))
+    ok(not m.errors, "no errors from coloring", str(m.errors))
+
+    # ---- things landing
+    m.evaluate("scrollTo(0, 0)")
+    m.click("[data-act=new]")
+    m.fill("#f-title", "Movie night")
+    m.evaluate("[...document.querySelectorAll('.sheet .chip')].find((c) => /event/i.test(c.textContent)).click(); const e = document.querySelector('.sheet [name=time]'); e.value = '12:30'; e.dispatchEvent(new Event('input', { bubbles: true }))")
+    m.evaluate("document.querySelector('.sheet form').requestSubmit()")
+    m.wait_for_function("document.querySelectorAll('#flair .ring').length === 1 && document.querySelectorAll('#flair > i').length > 10", timeout=3000)
+    ok(True, "an event lands with a ring and stars")
+    snap(m, "163-event")
+    clear()
+    m.fill("#q-task", "Buy stamps")
+    m.keyboard.press("Enter")
+    m.wait_for_function("document.querySelectorAll('#flair > i').length > 3", timeout=3000)
+    ok(m.locator("#flair .ring").count() == 0, "a to-do gets a smaller one")
+    clear()
+    m.evaluate("[...document.querySelectorAll('.blk .tick[aria-checked=false]')].slice(1).forEach((t) => t.click())")
+    m.wait_for_timeout(300)
+    clear()
+    m.evaluate("document.querySelector('.blk .tick[aria-checked=false]').scrollIntoView({ block: 'center' })")
+    m.click(".blk .tick[aria-checked=false]")
+    m.wait_for_timeout(300)
+    ok(m.locator("#flair > i").count() >= 24, "finishing the last thing brings down a whole skyful", str(m.locator("#flair > i").count()))
+    snap(m, "164-all-done")
+    clear()
+
+    # ---- pop-ups: only they move
+    for size in ("fold", "open", "side"):
+        q = m if size == "fold" else moving(b, me, size)
+        q.evaluate("scrollTo(0, 260)")
+        q.wait_for_timeout(100)
+        was = q.evaluate("[Math.round(document.querySelector('.page').getBoundingClientRect().top), Math.round(document.querySelector('.nav').getBoundingClientRect().top)]")
+        q.evaluate("() => { window.tops = new Set(); window.on = true; const f = () => { tops.add([Math.round(document.querySelector('.page').getBoundingClientRect().top), Math.round(document.querySelector('.nav').getBoundingClientRect().top)].join()); if (on) requestAnimationFrame(f); }; f(); document.querySelector('[data-act=paige]').click(); }")
+        q.wait_for_timeout(450)
+        q.evaluate("document.querySelector('.sheet [data-act=close]').click()")
+        q.wait_for_selector(".leaving", state="detached")
+        q.wait_for_timeout(60)
+        tops = q.evaluate("(on = false, [...tops])")
+        ok(tops == [",".join(map(str, was))], f"{size}: opening and closing a pop-up never moves the page behind it", f"{was} {tops}")
+        ok(q.locator(".leaving").count() == 0 and not q.errors, f"{size}: and nothing is left over", str(q.errors))
+        if q is not m:
+            q.context.close()
+    for t in ("calendar", "pages", "today"):
+        tab(m, t)
+        m.wait_for_function("document.getAnimations().every((a) => a.playState !== 'running' || !a.effect.target || !a.effect.target.closest('.page'))")
+        audit(m, f"closed Duo, {t} after it slides in")
+    ok(not m.errors, "no errors along the way", str(m.errors))
+    m.context.close()
+
+    # ---- with reduced motion on, it all still works, standing still
+    r = start(b, email=me)
+    r.eval_on_selector('.mk[data-id="leaf.skin"], .mk[data-id="leaf.gym"]', "(e) => { e.scrollIntoView({ block: 'center' }); }")
+    x, y, w, h = r.eval_on_selector('.mk[data-id="leaf.gym"] .art', "(e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }")
+    r.mouse.move(x + 5, y + 20)
+    r.mouse.down()
+    r.mouse.move(x + 40, y + 20, steps=4)
+    c = r.eval_on_selector(".pic svg", "(e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }")
+    for k in range(12):
+        if not r.query_selector(".pic .overdraw"):
+            break
+        r.mouse.move(c[0] + c[2] * (0.95 if k % 2 == 0 else 0.05), c[1] + c[3] * (0.06 + k * 0.085), steps=8)
+    r.mouse.up()
+    r.wait_for_selector("#coloring", state="detached", timeout=4000)
+    ok(r.get_attribute('.mk[data-id="leaf.gym"]', "aria-checked") == "true" and r.locator("#flair > i").count() == 0, "with reduced motion, coloring works and nothing flies about")
+    r.context.close()
+
+
 def main(b, store):
     which = [a for a in sys.argv[1:] if a != "shots"]
     for name, fn in SECTIONS:
@@ -759,6 +937,6 @@ def main(b, store):
         sys.exit(1)
 
 
-SECTIONS = [("icons", icons), ("invites", invites), ("book", book)]
+SECTIONS = [("icons", icons), ("invites", invites), ("book", book), ("lively", lively)]
 if __name__ == "__main__":
     run(main)

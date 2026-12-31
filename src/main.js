@@ -1,5 +1,5 @@
 import { addDays, fmtDay, fmtTime, fromHhmm, hhmm, midSentence, monthDays, monthOf, nowMin, shiftMonth, today } from "./dates.js";
-import { catchUp, dayTasks, isAnchor, isDone, leftOver, linkAfter, parseQuick, stepTick, stepsOf } from "./plan.js";
+import { catchUp, colorOf, dayTasks, isAnchor, isDone, leftOver, linkAfter, parseQuick, stepTick, stepsOf } from "./plan.js";
 import { all, disk, extra, get, items, keyRing, load, logsOf, newId, onChange, ownLogs, patch, prefs, put, remove, restore, saveUi, setPrefs, ui } from "./store.js";
 import { ic } from "./icons.js";
 import { applyTheme } from "./theme.js";
@@ -7,7 +7,7 @@ import { lay, readLayout, watchLayout } from "./layout.js";
 import { CLOUD } from "./cloud.js";
 import { onSync, run as syncNow, signOut, soon, sync } from "./sync.js";
 import { morph } from "./morph.js";
-import { COLORS, isSet, presetOf } from "./trackers.js";
+import { COLORS, isSet, mark, presetOf } from "./trackers.js";
 import { changePass, freshCode, makeLock, openLock, seal, unseal } from "./lock.js";
 import { check, contextOf, readReply } from "./paige.js";
 import { remindOf } from "./nudges.js";
@@ -26,6 +26,8 @@ import { askFor, topFor } from "./prompts.js";
 import { ANY, songOf, songText, songsIn, withoutLinks } from "./song.js";
 import { SHARE, answer, findPerson, hostOf, inviteOf, asked as invitesWaiting, sharedTasks, syncShares } from "./share.js";
 import { cheer } from "./lookback.js";
+import { burstAt, coinIn, enter, hop, land, peel, rise, rows, shower, sink, slide, stick } from "./flair.js";
+import { colorIn, watchCrayon } from "./crayon.js";
 import { DRAG, watchDrag } from "./drag.js";
 import { HELD, clamp, frame, nodeOf, place, turned, units, watchHands } from "./hands.js";
 import { todayView } from "./views/today.js";
@@ -51,10 +53,11 @@ function render() {
     : `<div class="spread"><div class="pane">${head}${v.left}</div><div class="pane">${v.right}</div></div>`;
   document.documentElement.toggleAttribute("data-book", !!v.book);
   if (v.book) { morph($("#app"), v.book + (notes.length ? `<div class="notes afloat" data-key="afloat">${notes.join("")}</div>` : "")); S.popped = ""; grow(); clearPill(); fitBox(); frame(); loadPics(); if (S.sheet) drawSheet(); return; }
+  const where = [S.tab, S.leaf, S.mode, lay].join(), was = rows.look(where);
   const tab = ([id, icon, name]) => `<button type="button" class="tab t-${id}" data-act="tab" data-tab="${id}"${S.tab === id ? ' aria-current="page"' : ""}><span>${ic(icon, 21)}${id === "today" && S.tab !== id && invitesWaiting().length ? '<i class="spotdot"></i>' : ""}</span>${name}</button>`;
   morph($("#app"), `<main class="page ${v.cls || ""}" data-key="${S.tab}${S.leaf && S.tab === "pages" ? S.leaf : ""}">${body}</main>
     <nav class="nav" data-key="nav" aria-label="Sections">${TABS.slice(0, 2).map(tab).join("")}<button type="button" class="add" data-act="new" aria-label="Add something">${ic("plus", 26, 3)}</button>${TABS.slice(2).map(tab).join("")}</nav>`);
-  S.popped = ""; grow(); clearPill(); loadPics(); loadCovers();
+  S.popped = ""; grow(); clearPill(); rows.go(was, where); loadPics(); loadCovers();
   if (S.sheet) drawSheet();
 }
 /** Closed Duo: a block that would start just above the bottom of the clock pill starts below it instead, at full width. */
@@ -74,8 +77,8 @@ function grow() { for (const t of document.querySelectorAll("textarea.write, tex
 let opener = null;
 const NAMES = { newpage: "New entry", jpage: "Page settings", cover: "Your cover", guest: "Event", art: "Drawings", deco: "Decorate", workout: "Workout", ring: "Last night", owed: "Due date", watch: "Sleep from your watch", sticker: "Stickers", make: "Describe a sticker", words: "Words", hard: "For a hard day", mix: "Make a playlist", task: "To-do", idea: "Idea", track: "Tracker", gallery: "Pages", leaf: "Page settings", entry: "List item", job: "Keeping up", did: "Log", jar: "Savings jar", coin: "Money", paige: "pAIge", settings: "Settings" };
 function sheet(kind, x = {}) {
-  if (!S.sheet) opener = document.activeElement;
-  S.sheet = { kind, ...x, was: x.f && JSON.stringify(x.f) }; drawSheet(true);
+  const fresh = !S.sheet; if (fresh) opener = document.activeElement;
+  S.sheet = { kind, ...x, was: x.f && JSON.stringify(x.f) }; drawSheet(true); if (fresh) rise($("#sheet .sheet"), $("#sheet .shade"), typing());
 }
 /** Keeps the page behind a pop-up still. The page is pinned where it was scrolled to, so there's nothing left to scroll.
  *  Hiding the overflow instead is what iOS gets wrong in a Home Screen app: once you've scrolled, everything fixed to the
@@ -92,7 +95,28 @@ function drawSheet(fresh) {
   grow();
   if (fresh) { const box = $(".sheet", el), first = x.f && !x.id && $("input", box); box.scrollTop = 0; (first && !["gallery", "sticker", "hard", "art", "deco", "cover", "jpage"].includes(x.kind) ? first : box).focus({ preventScroll: true }); }
 }
-function close() { S.sheet = null; drawSheet(); if (opener && opener.isConnected) opener.focus({ preventScroll: true }); opener = null; }
+function close() { if (S.sheet) sink($("#sheet")); S.sheet = null; drawSheet(); if (opener && opener.isConnected) opener.focus({ preventScroll: true }); opener = null; const go = later; later = []; go.forEach((f) => f()); }
+/* What happened while a pop-up was in the way is shown once it's gone. */
+let later = []; const soonAs = (f) => { if (S.sheet) later.push(f); else requestAnimationFrame(f); };
+const onScreen = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); const nav = $(".nav"), n = nav && nav.getBoundingClientRect(), end = n && n.top > innerHeight / 2 ? n.top : innerHeight + 10; return r.width > 0 && r.top > -10 && r.bottom < end; };
+/** Something new is on a day: it lands in its place, or its day gives a little jump if it isn't on screen. */
+function arrive(id, follow = true) {
+  soonAs(() => {
+    const t = tasks().find((x) => x.id === id); if (!t) return; const row = $(`.flow .blk[data-id="${CSS.escape(id)}"]`), color = colorOf(t), big = t.cat === "event";
+    const down = () => land(row, { color, big, at: row.querySelector(".shape") }); if (onScreen(row)) down();
+    else if (row && follow && !typing()) { row.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" }); setTimeout(() => { if (row.isConnected) down(); }, 330); } else { const day = $(`[data-act=day][data-day="${t.date}"]`) || $('[data-act=tab][data-tab="calendar"]'); if (onScreen(day)) { hop(day); burstAt(day, { color, n: big ? 14 : 7, reach: big ? 70 : 40, ring: big }); } }
+  });
+}
+/** Finished: a few stars from the tick, and if that was the last thing today, a whole skyful. */
+function finished(id, day) {
+  const box = $(`[data-id="${CSS.escape(id)}"][data-day="${day}"].tick`); if (onScreen(box)) burstAt(box, { color: "butter", n: 9, reach: 48 }); const mine = dayTasks(tasks(), day);
+  if (day === today() && mine.length > 1 && mine.every((x) => isDone(x, day))) shower(mine.length > 3 ? 30 : 16);
+}
+/** Fills in a tracker, and colors its drawing in wherever it's showing. */
+function fillIn(leaf, day, v) {
+  const at = [`.mk[data-key="mk${CSS.escape(leaf)}"][data-day="${day}"] .art svg`, S.leaf === leaf ? `.grid .cl[data-key="d${day}"] svg` : ""].filter(Boolean).map((s) => [s, ($(s) || {}).outerHTML]); setLog(leaf, day, v);
+  if (isSet(v)) soonAs(() => at.forEach(([s, old]) => { const el = $(s); if (el && old && onScreen(el)) colorIn(el, old); }));
+}
 function toast(text, undo) {
   const el = $("#toast"); clearTimeout(toast.t); toast.undo = undo;
   el.innerHTML = `<div><span>${esc(text)}</span>${undo ? '<button type="button" data-act="undo">Undo</button>' : ""}</div>`;
@@ -189,9 +213,10 @@ function jrDrop() { const p = jr.pages.get(jr.open); if (p && p.fresh && !p.dirt
 function bookTo(to, dir, more = {}) {
   boxDone(); jrSave(); clearTimeout(jr.timer); const was = { at: jr.at, open: jr.open, side: jr.side }, page = jr.pages.get(jr.open), past = A.past;
   const undo = () => { if (page && !jr.pages.has(was.open)) jr.pages.set(was.open, page); Object.assign(jr, was); A.past = past; render(); };
+  const far = Math.abs((to.at === "page" ? placeOf(to.open) : -1) - (was.at === "page" ? placeOf(was.open) : -1)), leap = far > 7 ? 4 : far > 2 ? 3 : Math.max(1, far);   // a jump takes a few pages with it
   return turn(() => {
     if (to.open !== jr.open) { jrDrop(); jr.state = ""; } Object.assign(jr, { open: null, side: "w" }, to); A.sel = A.tool = null; A.edit = false; A.past = []; render(); topOf();
-  }, dir, { ...more, undo });
+  }, dir, { leap, ...more, undo });
 }
 /** Where turning one page leads from here, or nothing at either end of the book. */
 function nextStop(n) {
@@ -255,7 +280,7 @@ function addPiece(more) {
   const id = newId().slice(0, 8); before(p);
   const w = more.w || SIZES[more.k][2], tall = more.v ? (w * more.v[1]) / more.v[0] : more.k === "photo" ? w * (more.ar || 1) + 40 : more.k === "tape" ? 60 : more.k === "box" ? 130 : w;
   p.art = [...p.art, { id, ...(more.y == null ? room(p, w, tall) : { x: 500 }), w, r: Math.round(Math.random() * 10 - 5), ...more }];
-  A.sel = id; A.tool = null; A.edit = more.k === "box" && !more.t; artEdit(p); if (A.edit) boxFocus(); return id;
+  A.sel = id; A.tool = null; A.edit = more.k === "box" && !more.t; artEdit(p); stick(nodeOf(id), more.k); if (A.edit) boxFocus(); return id;
 }
 /* Stickers made to order. pAIge draws them out of shapes, and each shape shows as soon as it arrives. */
 const myPiece = (d) => ({ k: "sticker", s: "my", n: d.n, v: d.v, e: d.e, a: d.a, w: madeWidth(d), r: d.e ? Math.round(Math.random() * 8 - 4) : 0, ...(d.v[0] * d.v[1] > 24000 ? { y: 650 } : {}) });
@@ -330,6 +355,16 @@ function loadPics() {
 function dropPics() { for (const v of jr.pics.values()) if (v.startsWith("blob:")) URL.revokeObjectURL(v); jr.pics.clear(); jr.need.clear(); A.sel = A.tool = null; A.edit = false; }
 const retryPics = () => { let any = false; for (const [k, v] of [...jr.pics]) if (v === "gone") { jr.pics.delete(k); any = true; } return any; };
 
+watchCrayon({
+  /** What there is to color in: a yes, one more of a count, or a number from 1 to 5 that grows as more of it is covered. */
+  ask(el) {
+    const L = get(el.dataset.id), day = el.dataset.day; if (!L) return null; const look = { ...L, strung: false }, v = logsOf(L.id)[day], base = { name: L.name, was: mark(look, L.type === "scale" ? null : v, day) };
+    if (L.type === "yes") return isSet(v) ? null : { ...base, now: () => mark(look, true, day), enough: 0.72 };
+    if (L.type === "count") return { ...base, now: () => mark(look, (+v || 0) + (L.step || 1), day), enough: 0.55 };
+    return L.type === "scale" ? { ...base, now: (n) => mark(look, n, day), steps: 5, enough: 0.9 } : null;
+  },
+  done(el, n) { const L = get(el.dataset.id), day = el.dataset.day; if (!L) return; if (!ui.colored) { ui.colored = 1; saveUi(); } setLog(L.id, day, L.type === "yes" ? true : L.type === "scale" ? n : (+logsOf(L.id)[day] || 0) + (L.step || 1)); },
+});
 watchHands({ cur, picked, before: () => before(cur()), edit: artEdit, render: () => render(), read: () => readPages(), boxDone, boxFocus, full, toast, bookTo, nextStop, id: () => newId().slice(0, 8), turnPage: (n) => ACT["jr-turn"]({ n, swipe: true }) });
 // iPhones only bring up the keyboard for a tap, so the tap that opened a box for writing asks for it once more.
 document.addEventListener("click", (e) => { if (A.edit && e.target.closest && e.target.closest("#spage") && document.activeElement !== $("#box-edit")) boxFocus(); });
@@ -388,7 +423,7 @@ function pgApply(was) {
   const a = check(was.do === "move" || was.do === "task" || was.do === "bill" ? { ...was, time: was.time == null ? null : hhmm(was.time) } : was.do === "log" ? { ...was, value: was.value } : was, planner(), today());
   if (!a) return null;
   const id = newId(), now = Date.now();
-  if (a.do === "task" || a.do === "bill") { put("task", id, { title: a.title, notes: a.notes, cat: a.cat, date: a.date, time: a.time, dur: a.dur, repeat: a.repeat, amount: a.amount, ...(a.steps ? { steps: a.steps.map((x) => ({ i: newId().slice(0, 8), t: x })) } : {}), ...(a.after ? { afterId: a.after } : {}), made: now }); return () => remove(id); }
+  if (a.do === "task" || a.do === "bill") { put("task", id, { title: a.title, notes: a.notes, cat: a.cat, date: a.date, time: a.time, dur: a.dur, repeat: a.repeat, amount: a.amount, ...(a.steps ? { steps: a.steps.map((x) => ({ i: newId().slice(0, 8), t: x })) } : {}), ...(a.after ? { afterId: a.after } : {}), made: now }); arrive(id); return () => remove(id); }
   if (a.do === "steps") { const t = get(a.id), was = t.steps; patch(a.id, { steps: [...(was || []), ...a.steps.map((x) => ({ i: newId().slice(0, 8), t: x }))] }); return () => patch(a.id, { steps: was }); }
   if (a.do === "idea") { put("idea", id, { title: a.title, notes: a.notes, made: now }); return () => remove(id); }
   if (a.do === "move") return move([{ id: a.id, date: a.date, time: a.time, from: a.from }]);
@@ -424,10 +459,10 @@ const ACT = {
   tab(d) { if (d.tab === "journal" && isOpen() && !jr.code) return bookIn(""); if (d.tab !== "journal") jr.want = ""; else if (S.tab !== "journal") S.from = S.tab;
     const same = S.tab === d.tab; S.tab = d.tab; if (S.leaf) { S.leaf = null; history.replaceState(null, ""); }
     if (d.tab === "today") S.day = today(); if (d.tab === "calendar" && !same) { S.day = today(); S.month = monthOf(S.day); }
-    render(); topOf();
+    const old = $(".page"), from = TABS.findIndex((t) => t[0] === (old && old.dataset.key || "").replace(/leaf\..*|ideas$/, "")); render(); topOf(); hop($(`.tab[data-tab="${d.tab}"] span`), 5); if ($(".page") !== old) enter($(".page"), from < 0 || TABS.findIndex((t) => t[0] === d.tab) > from ? 1 : -1);
   },
-  back() { if (history.state && history.state.leaf) history.back(); else { S.leaf = null; render(); topOf(); } },
-  day(d) { S.day = d.day; if (S.tab === "calendar") S.month = monthOf(d.day); render(); },
+  back() { if (history.state && history.state.leaf) history.back(); else { S.leaf = null; render(); topOf(); enter($(".page"), -1); } },
+  day(d) { const was = S.day; S.day = d.day; if (S.tab === "calendar") S.month = monthOf(d.day); render(); if (was !== S.day) slide(document.querySelectorAll(S.tab === "calendar" ? ".dayof .flow" : ".page .flow, .page .marks"), S.day > was ? 1 : -1); },
   mode(d) { S.mode = d.v; if (d.v !== "week") S.month = monthOf(S.day); render(); },
   span(d) { S.span = d.v; S.month = monthOf(S.day); render(); },
   "back-to"(d) { S.tab = "calendar"; S.mode = "back"; S.span = "week"; S.day = d.day; S.month = monthOf(d.day); render(); topOf(); },
@@ -435,22 +470,22 @@ const ACT = {
   move(d) {
     if (S.mode === "week" || (S.mode === "back" && S.span === "week")) { S.day = addDays(S.day, 7 * d.n); S.month = monthOf(S.day); }
     else { S.month = shiftMonth(S.month, +d.n); S.day = S.month === monthOf(today()) ? today() : `${S.month}-01`; }
-    render();
+    render(); slide(document.querySelectorAll(".squares, .garland, .top h1"), +d.n);
   },
   tick(d) {
     if (d.id.startsWith("tally.")) {   // marks it off here; Tally keeps its own record
       const t = tallyTasks().find((x) => x.id === d.id), id = "paid." + d.id.slice(6); if (!t) return;
       if (t.paid) return toast("Tally already has this as paid.");
-      if (get(id)) remove(id); else { S.popped = t.id + d.day; put("paid", id, { made: Date.now() }); toast(cheer(tasks(), t, d.day, today())); } return;
+      if (get(id)) remove(id); else { S.popped = t.id + d.day; put("paid", id, { made: Date.now() }); toast(cheer(tasks(), t, d.day, today())); finished(d.id, d.day); } return;
     }
     if (d.id.startsWith("with.")) {   // someone else's event: my tick is only mine
       const t = sharedTasks().find((x) => x.id === d.id); if (!t) return; const was = isDone(t, d.day), mine = get(d.id) || { made: Date.now() }; if (!was) S.popped = t.id + d.day;
       put("with", d.id, t.repeat ? { ...mine, doneOn: { ...(mine.doneOn || {}), [d.day]: !was } } : { ...mine, done: !was });
-      if (!was) toast(cheer(tasks(), sharedTasks().find((x) => x.id === d.id), d.day, today())); return;
+      if (!was) { toast(cheer(tasks(), sharedTasks().find((x) => x.id === d.id), d.day, today())); finished(d.id, d.day); } return;
     }
     const t = get(d.id); if (!t) return; const was = isDone(t, d.day); if (!was) S.popped = t.id + d.day;
     if (t.repeat) { const on = { ...(t.doneOn || {}) }; if (was) delete on[d.day]; else on[d.day] = true; patch(t.id, { doneOn: on }); } else patch(t.id, { done: !was });
-    if (was) return;
+    if (was) return; finished(t.id, d.day);
     const next = dayTasks(tasks(), d.day).find((x) => isAnchor(t, x) && !isDone(x, d.day));   // the habit tied to this one
     toast(cheer(tasks(), get(t.id), d.day, today()) + (next ? ` Next: ${next.title}.` : ""));
   },
@@ -503,7 +538,7 @@ const ACT = {
     const g = inviteOf(d.k), yes = !!d.v; if (!g || S.rsvp) return; S.rsvp = d.k; render(); if (S.sheet) drawSheet(); let bad = "";
     try { await answer(g, yes); if (yes) knows(g.email, g.name); } catch (e) { bad = /fetch|network|load failed/i.test(e.message) ? "Can’t reach the server. Check your connection and try again." : e.message; }
     S.rsvp = ""; if (S.sheet && S.sheet.kind === "guest" && !bad) close(); render(); if (S.sheet) drawSheet(); PUSH.soon();
-    if (bad) return toast(bad); toast(yes ? `${g.data.title} is on your calendar` : `${hostOf(g)} will know you can’t make it`, yes ? null : () => ACT.rsvp({ k: d.k, v: 1 }));
+    if (bad) return toast(bad); if (yes) { const t = sharedTasks().find((s) => s.title === g.data.title && s.date === g.data.date); if (t) arrive(t.id); } toast(yes ? `${g.data.title} is on your calendar` : `${hostOf(g)} will know you can’t make it`, yes ? null : () => ACT.rsvp({ k: d.k, v: 1 }));
   },
   news(d) { ui.news = (ui.news || []).filter((n) => n.id !== d.k); saveUi(); render(); },
   "with-skip"() { const { id, day } = S.sheet, mine = get(id) || { made: Date.now() }, was = mine.skip || {}; put("with", id, { ...mine, skip: { ...was, [day]: true } }); close(); toast("Skipped", () => patch(id, { skip: was })); },
@@ -541,16 +576,16 @@ const ACT = {
 
   leaf(d) { openLeaf(d.id); },
   track(d) { sheet("track", { id: d.id, day: d.day }); },
-  "log-yes"(d) { setLog(d.id, d.day, logsOf(d.id)[d.day] ? null : true); },
-  log(d) { const L = get(d.id), v = L.type === "mood" ? d.v : d.v === "" ? null : +d.v; setLog(d.id, d.day, logsOf(d.id)[d.day] === v ? null : v); },
+  "log-yes"(d) { fillIn(d.id, d.day, logsOf(d.id)[d.day] ? null : true); },
+  log(d) { const L = get(d.id), v = L.type === "mood" ? d.v : d.v === "" ? null : +d.v; fillIn(d.id, d.day, logsOf(d.id)[d.day] === v ? null : v); },
   bump(d) {
     const L = get(d.id), v = logsOf(d.id)[d.day], n = +d.n; let x;
     if (!isSet(v)) { if (L.type === "sleep") x = L.goal || 8; else if (n > 0) x = n; else return; } else x = Math.max(0, Math.min(L.type === "sleep" ? 24 : 99999, Math.round((v + n) * 100) / 100));
-    setLog(d.id, d.day, x);
+    fillIn(d.id, d.day, x);
   },
   "pick-day"(d) { if (d.day > today()) return; S.pick = d.day; S.pmonth = monthOf(d.day); render(); },
   "pick-move"(d) { const x = addDays(S.pick, +d.n); if (x > today()) return; S.pick = x; S.pmonth = monthOf(x); render(); },
-  pmonth(d) { S.pmonth = shiftMonth(S.pmonth, +d.n); S.pick = S.pmonth === monthOf(today()) ? today() : monthDays(S.pmonth).pop(); render(); },
+  pmonth(d) { S.pmonth = shiftMonth(S.pmonth, +d.n); S.pick = S.pmonth === monthOf(today()) ? today() : monthDays(S.pmonth).pop(); render(); slide(document.querySelectorAll("section.art, .mname, .page .todos"), +d.n); },
   show(d) { S.show = d.v; render(); },
   "leaf-add"(d) { addLeaf(d.id); }, "leaf-back"(d) { patch(d.id, { away: false, order: Date.now() }); },
   "leaf-away"(d) { const L = get(d.id); patch(d.id, { away: true }); if (S.sheet && S.sheet.kind === "leaf") { close(); if (S.leaf === d.id) ACT.back(); } toast(`${L.name} is put away`, () => patch(d.id, { away: false })); },
@@ -607,7 +642,7 @@ const ACT = {
   "box-size"(d) { const e = picked(); if (e) ACT.box({ s: Math.round(clamp((e.s || LETTERS[2]) * (+d.n > 0 ? 1.15 : 1 / 1.15), LETTERS[0], LETTERS[1])) }); },
   box(more) { const e = picked(), p = cur(); if (!e || e.k !== "box") return; before(p); Object.assign(e, more); artEdit(p); boxGrow(e); fitBox(); },
   "el-del"() {
-    const p = cur(), e = picked(); if (!e) return; A.edit = false; before(p); const i = p.art.indexOf(e); p.art = p.art.filter((x) => x !== e); A.sel = null; artEdit(p);
+    const p = cur(), e = picked(); if (!e) return; A.edit = false; before(p); const i = p.art.indexOf(e), node = nodeOf(e.id); p.art = p.art.filter((x) => x !== e); A.sel = null; artEdit(p); peel(node, $("#spage"));
     toast("Taken off the page", () => { if (cur() !== p) return; p.art = [...p.art.slice(0, i), e, ...p.art.slice(i)]; artEdit(p); });
   },
   "ink-color"(d) { A.ink = d.v; A.tool = "draw"; render(); }, "ink-size"(d) { A.sw = +d.v; A.tool = "draw"; render(); }, "ink-brush"(d) { A.b = d.v; A.tool = "draw"; render(); },
@@ -650,9 +685,9 @@ const ACT = {
 const FORM = {
   quick(form) {
     const kind = form.dataset.kind, el = form.elements.q, v = el.value.trim(); if (!v) return; el.value = ""; S.drafts[kind] = ""; const id = newId(), now = Date.now();
-    if (kind === "idea") { put("idea", id, { title: v, notes: "", made: now }); toast("Caught it", () => remove(id)); }
-    else if (kind === "entry") { put("entry", id, { leaf: S.leaf, title: v, status: 0, made: now }); S.show = S.show === "2" || S.show === "1" ? "all" : S.show; render(); }
-    else { const p = linkAfter(parseQuick(v, S.day, today()), tasks()); put("task", id, { ...p, notes: "", made: now }); toast(`Added for ${midSentence(p.date)}${p.time != null ? " at " + fmtTime(p.time) : ""}`, () => remove(id)); }
+    if (kind === "idea") { put("idea", id, { title: v, notes: "", made: now }); toast("Caught it", () => remove(id)); soonAs(() => { const el = $(`[data-key="i${id}"]`) || $('[data-key="cideas"]'); if (onScreen(el)) land(el, { color: "lilac" }); }); }
+    else if (kind === "entry") { put("entry", id, { leaf: S.leaf, title: v, status: 0, made: now }); S.show = S.show === "2" || S.show === "1" ? "all" : S.show; render(); soonAs(() => { const el = $(`[data-key="e${id}"]`); if (onScreen(el)) land(el, { color: "sky" }); }); }
+    else { const p = linkAfter(parseQuick(v, S.day, today()), tasks()); put("task", id, { ...p, notes: "", made: now }); toast(`Added for ${midSentence(p.date)}${p.time != null ? " at " + fmtTime(p.time) : ""}`, () => remove(id)); arrive(id, false); }
     el.focus({ preventScroll: true });
   },
   async task() {
@@ -670,7 +705,7 @@ const FORM = {
     if (f.cat !== "event" || !(f.guests || []).length) delete f.guests; if (f.guests && !prefs().name && (x.me || "").trim()) setPrefs({ name: x.me.trim().slice(0, 40) });
     const invited = (f.guests || []).filter((e) => !((old && old.guests) || []).includes(e)).map((e) => ((prefs().people || []).find((p) => p.e === e) || {}).n || e);
     if (f.remind == null || f.remind === "" || f.time == null) delete f.remind; else if (f.remind !== "off") f.remind = +f.remind;
-    put("task", id, { ...f, made: f.made || Date.now() }); if (x.idea) remove(x.idea); close(); toast(`${x.id ? "Saved" : `Added for ${midSentence(f.date)}`}${invited.length ? `. ${invited.length === 1 ? invited[0] : `${invited.length} people`} will get the invitation.` : ""}`);
+    put("task", id, { ...f, made: f.made || Date.now() }); if (x.idea) remove(x.idea); if (!x.id) arrive(id); close(); toast(`${x.id ? "Saved" : `Added for ${midSentence(f.date)}`}${invited.length ? `. ${invited.length === 1 ? invited[0] : `${invited.length} people`} will get the invitation.` : ""}`);
   },
   newpage() {},
   myname(form) { setPrefs({ name: form.elements.myname.value.trim().slice(0, 40) }); syncShares(true); toast("Saved"); },
@@ -710,11 +745,13 @@ const FORM = {
     const x = S.sheet, f = x.f, was = prefs().deco || {}, pick = f.icon ? { icon: f.icon, ...(f.tint ? { tint: f.tint } : {}) } : { icon: "" }, next = f.every ? { all: pick } : { ...was, [x.month]: pick };
     setPrefs({ deco: next }); close(); toast(f.every ? "Every month is decorated" : `${fmtDay(x.month, { month: "long" })} is decorated`, () => setPrefs({ deco: was }));
   },
-  entry() { const x = S.sheet, t = x.f.title.trim(), old = get(x.id); if (!t) return; patch(x.id, { ...x.f, title: t, doneOn: x.f.status === 2 ? old.doneOn || today() : null }); close(); toast("Saved"); },
+  entry() { const x = S.sheet, t = x.f.title.trim(), old = get(x.id); if (!t) return; const row = `[data-key="e${CSS.escape(x.id)}"]`, was = ($(`${row} svg.puff`) || {}).outerHTML; patch(x.id, { ...x.f, title: t, doneOn: x.f.status === 2 ? old.doneOn || today() : null });
+    if (x.f.status === 2 && (old.status || 0) !== 2) soonAs(() => { const el = $(row); if (!onScreen(el)) return; const puff = $(`${row} svg.puff`); if (puff && was) colorIn(puff, was); else hop(el, 5); burstAt(el, { color: "butter", n: 10, reach: 62 }); });
+    close(); toast("Saved"); },
   job() { const x = S.sheet, name = x.f.name.trim(); if (!name) return; put("job", x.id || newId(), { ...(x.id ? get(x.id) : { made: Date.now() }), leaf: x.leaf, name, months: num(x.f.months) || null, miles: num(x.f.miles) || null }); close(); toast("Saved"); },
   did() { const x = S.sheet, f = x.f, m = x.miles ? num(f.miles) : null; if (!f.day || (!f.job && m == null)) return; const old = x.id && get(x.id); put("did", x.id || newId(), { leaf: x.leaf, job: f.job || null, day: f.day, miles: m, made: old ? old.made : Date.now() }); close(); toast("Saved"); },
   jar() { const x = S.sheet, name = x.f.name.trim(), goal = num(x.f.goal); if (!name || !(goal > 0)) return toast("Give it an amount bigger than zero."); const old = x.id && get(x.id); put("jar", x.id || newId(), { name, goal, by: x.f.by || null, made: old ? old.made : Date.now() }); close(); toast("Saved"); },
-  coin() { const x = S.sheet, a = num(x.f.amount); if (!(a > 0)) return toast("Type an amount bigger than zero."); const id = newId(); put("coin", id, { jar: x.jar, amount: x.f.way === "out" ? -a : a, day: today(), made: Date.now() }); close(); toast(x.f.way === "out" ? "Taken out" : "In the jar", () => remove(id)); },
+  coin() { const x = S.sheet, a = num(x.f.amount); if (!(a > 0)) return toast("Type an amount bigger than zero."); const id = newId(); put("coin", id, { jar: x.jar, amount: x.f.way === "out" ? -a : a, day: today(), made: Date.now() }); if (x.f.way !== "out") soonAs(() => { const art = $(`[data-key="J${CSS.escape(x.jar)}"] .art`); if (onScreen(art)) coinIn(art); }); close(); toast(x.f.way === "out" ? "Taken out" : "In the jar", () => remove(id)); },
   async spotter(form) {
     const x = S.sheet, code = form.elements.scode.value.trim(); if (!code) return; x.serr = ""; x.sbusy = true; setPrefs({ spotter: code }); delete ui.spot; drawSheet();
     if (SPOT.busy) await SPOT.busy; await pullSpotter(true); x.sbusy = false;

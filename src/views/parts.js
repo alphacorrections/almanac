@@ -21,7 +21,7 @@ export function todo(t, day, { small = false, when = "", color = "" } = {}) {
   const done = isDone(t, day), n = nowMin(), now = !done && !small && day === today() && t.time != null && t.time <= n && t.time + durOf(t) > n;
   const c = catOf(t), key = t.id + day, verb = t.cat === "bill" ? "paid" : "done";
   const meta = small ? "" : [t.tally ? "From Tally" : t.cat && t.cat !== "todo" ? c.name : "", t.amount ? money(t.amount) : "", t.dur ? fmtDur(t.dur) : "", t.repeat ? REPEATS[t.repeat] : ""].filter(Boolean).join(", ");
-  return `<div class="todo${done ? " done" : ""}${now ? " now" : ""}" data-key="t${esc(key)}">
+  return `<div class="todo${done ? " done" : ""}${S.popped === key ? " just" : ""}${now ? " now" : ""}" data-key="t${esc(key)}">
     <button type="button" class="tick" role="checkbox" aria-checked="${done}" aria-label="${esc(t.title)}, ${verb}" data-act="tick" data-id="${esc(t.id)}" data-day="${day}">${done ? `<span class="got${S.popped === key ? " pop" : ""}">${sticker(key, 32, false)}</span>` : "<i></i>"}</button>
     <button type="button" class="open" data-act="edit" data-id="${esc(t.id)}" data-day="${day}"><span class="txt"><b>${esc(t.title)}</b>${meta ? `<small>${meta}</small>` : ""}</span>${now ? '<em class="nowtag">now</em>' : ""}<span class="when" style="--c:var(--${color || c.c})">${when || (t.time != null ? fmtTime(t.time) : ic(c.icon, 17))}</span></button></div>`;
 }
@@ -35,7 +35,7 @@ function block(t, day, { at = null, end = null, on = false, clash = "", label = 
   const meta = [on ? `${fmtDur(end - n)} left` : t.dur ? fmtDur(t.dur) : "", cue ? `After ${esc(cue)}` : "", t.tally ? "From Tally" : withLine(t) || (t.cat && t.cat !== "todo" ? c.name : ""), t.amount ? money(t.amount) : "", t.repeat ? REPEATS[t.repeat] : "", clash ? `Overlaps ${esc(clash)}` : ""].filter(Boolean).join(", ");
   const when = at == null ? label : `<b>${clock(at)} <i>${span(at)}</i></b>${t.dur && h > 56 ? `<small>${clock(end % 1440)}</small>` : ""}`;
   const drag = done || t.tally || t.host ? "" : t.cat === "bill" ? ' data-drag="day"' : ' data-drag="all"';
-  return `<div class="todo blk${done ? " done" : ""}${on ? " now" : ""}${of ? " then" : ""}" data-key="t${esc(key)}" data-id="${esc(t.id)}"${drag}${at == null ? "" : ` data-at="${at}" data-end="${end}"`} style="--h:${h}px;--c:var(--${colorOf(t)})${on ? `;--p:${Math.round((n - at) / (end - at) * 100)}%` : ""}">
+  return `<div class="todo blk${done ? " done" : ""}${S.popped === key ? " just" : ""}${on ? " now" : ""}${of ? " then" : ""}" data-key="t${esc(key)}" data-id="${esc(t.id)}"${drag}${at == null ? "" : ` data-at="${at}" data-end="${end}"`} style="--h:${h}px;--c:var(--${colorOf(t)})${on ? `;--p:${Math.round((n - at) / (end - at) * 100)}%` : ""}">
     <span class="at${t.dur && h > 56 ? " ends" : ""}">${when}</span>
     <button type="button" class="open" data-act="edit" data-id="${esc(t.id)}" data-day="${day}"><span class="shape" aria-hidden="true">${ic(iconOf(t), 22)}</span><span class="txt"><b>${esc(t.title)}</b>${meta ? `<small>${meta}</small>` : ""}</span>${on ? '<em class="nowtag">now</em>' : ""}</button>
     <button type="button" class="tick" role="checkbox" aria-checked="${done}" aria-label="${esc(t.title)}, ${verb}" data-act="tick" data-id="${esc(t.id)}" data-day="${day}">${done ? `<span class="got${S.popped === key ? " pop" : ""}">${sticker(key, 32, false)}</span>` : "<i></i>"}</button>
@@ -73,9 +73,9 @@ export const roughDay = () => {
 export function trackRow(day) {
   const list = leaves("tracker"); if (!list.length) return "";
   return `<section class="group"><h2>${day === today() ? "Color in today" : `Color in ${fmtDay(day, { weekday: "long" })}`}</h2><div class="marks">${list.map((L) => {
-    const v = logsOf(L.id)[day], words = say(L, v), yes = L.type === "yes";
-    return `<button type="button" class="mk" data-key="mk${esc(L.id)}" data-act="${yes ? "log-yes" : "track"}" data-id="${esc(L.id)}" data-day="${day}"${yes ? ` role="checkbox" aria-checked="${!!v}"` : ""} aria-label="${esc(L.name)}${words && !yes ? ": " + esc(words) : ""}"><span class="art">${mark({ ...L, strung: false }, v, day)}</span><span class="nm">${esc(L.name)}</span></button>`;
-  }).join("")}</div>${list.filter(isSong).map((L) => songCard(logsOf(L.id)[day], day, "Song of the day")).join("")}</section>`;
+    const v = logsOf(L.id)[day], words = say(L, v), yes = L.type === "yes", byHand = (yes && !v) || L.type === "count" || L.type === "scale";
+    return `<button type="button" class="mk" data-key="mk${esc(L.id)}" data-act="${yes ? "log-yes" : "track"}" data-id="${esc(L.id)}" data-day="${day}"${byHand ? " data-paint" : ""}${yes ? ` role="checkbox" aria-checked="${!!v}"` : ""} aria-label="${esc(L.name)}${words && !yes ? ": " + esc(words) : ""}"><span class="art">${mark({ ...L, strung: false }, v, day)}</span><span class="nm">${esc(L.name)}</span></button>`;
+  }).join("")}</div>${ui.colored || !list.some((L) => ["yes", "count", "scale"].includes(L.type)) ? "" : '<p class="sub tryit">Swipe across a drawing to color it in yourself. A tap works too.</p>'}${list.filter(isSong).map((L) => songCard(logsOf(L.id)[day], day, "Song of the day")).join("")}</section>`;
 }
 
 /** One song: its cover, its name, and two ways to hear it. On a phone Spotify only lets the little player give a taste. */

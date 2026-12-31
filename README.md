@@ -8,7 +8,7 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 ## What's in it
 
 - **Today:** the week, a one-line add box that reads the day and time out of what you type, to-dos, the day's
-  trackers to color in, and what's coming up. Finishing a to-do earns a sticker. If you fall behind, pAIge offers
+  trackers to color in (swipe over a drawing to do it by hand), and what's coming up. Finishing a to-do earns a sticker. If you fall behind, pAIge offers
   to shift the rest of the day.
 - **Calendar:** a month of squares with to-dos and bills in them, and a week view. Tap the drawings over a month to
   pick others. An event can invite other people on Almanac. When they say yes it's on their calendar too, and changes
@@ -69,9 +69,12 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - `src/prompts.js` holds the journal's questions. They change daily, and everyone gets the same one on the same day.
 - `src/stamps.js` holds the 150 drawings for trackers and months. `mix:<set>` in a tracker's icon means one of each.
 - `src/views/book.js` is the journal's cover, index and pages, `src/views/scrap.js` its free page and tools, and `src/flip.js` turns
-  the page (with reduced motion on, it just changes). Pages are drawn first and only then start to move, as flat layers, and a sideways
-  drag carries the page under the finger. The book runs to the edges of the screen, and everything to tap in it is in one bar. An entry keeps its placed things in `art`, as fractions of the page, so they
+  the page (with reduced motion on, it just changes). A page bends as it goes over: `src/curl.js` works out the shape, and `flip.js` cuts the
+  page into upright strips and moves each one. Pages are drawn first and only then start to move, as flat layers, and a sideways
+  drag carries the page under the finger. A jump of several entries takes a few blank pages with it. The book runs to the edges of the screen, and everything to tap in it is in one bar. An entry keeps its placed things in `art`, as fractions of the page, so they
   land in the same spot on every screen. Fields it doesn't know are kept when it's saved.
+- `src/flair.js` is the flourishes (things landing, stars, pop-ups rising, rows making room) and `src/crayon.js` is coloring in, by a tap or by
+  hand. Both only add layers that are thrown away after, and with reduced motion on they stand still.
 - `src/hands.js` is every touch on the free page. While something is held only that one thing moves, once a frame, and nothing is redrawn
   or saved until it's let go. Drawings, the line being drawn and everything else sit on layers of their own. Parts of a page that haven't
   changed are skipped in a redraw (`data-sig` in `src/morph.js`).
@@ -146,7 +149,7 @@ the page follows a fold or turn.
 `python3 tests/drag.py` times dragging and drawing on a very full page in the same engine as `film.py`. `python3 tests/film.py` films page turns in WebKitGTK, which is Safari's engine, and counts the frames. It isn't part of `npm test`; what it needs is
 listed at the top of the file.
 
-Not tested on a real iPhone yet: the page turn as it is now, dragging as it is now, stickers drawn by Claude itself (the tests use drawings in
+Not tested on a real iPhone yet: the bending page turn, coloring in by hand, the flourishes, dragging as it is now, stickers drawn by Claude itself (the tests use drawings in
 the same form, `tests/sketches.json`), invitation pushes, and the sleep Shortcut.
 
 ## Not built yet

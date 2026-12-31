@@ -52,7 +52,7 @@ export function watchDrag({ drop, redraw, start }) {
   }
   function end(land) {
     if (!d) return; stop(); const was = d; d = null; if (!was.live) return;
-    quiet = true; setTimeout(() => { quiet = false; }, 350); DRAG.on = false; was.tag.remove(); if (was.cell) was.cell.classList.remove("hit"); was.el.classList.remove("lift", "small"); was.el.style.transform = ""; document.body.classList.remove("dragging");
+    quiet = true; setTimeout(() => { quiet = false; }, 350); DRAG.on = false; was.tag.remove(); if (was.cell) was.cell.classList.remove("hit"); was.el.classList.remove("lift", "small"); if (!(land && was.to)) was.el.style.transform = ""; document.body.classList.remove("dragging");
     if (land && was.to) drop({ id: was.id, day: was.day, ...was.to }); else if (DRAG.again) redraw(); DRAG.again = false;
   }
   document.addEventListener("pointerdown", (e) => {
