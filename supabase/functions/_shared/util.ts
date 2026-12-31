@@ -17,7 +17,7 @@ export function json(o: unknown, status = 200): Response {
 export class Down extends Error {}
 /* The end of a request that went wrong: one line in the log that can be searched by its ref, and plain words for the person. */
 export function oops(fn: string, e: unknown): Response {
-  const ref = crypto.randomUUID().slice(0, 8), code = String((e as { code?: string })?.code || ""), down = e instanceof Down || /^(CONNECT|CONNECTION|ECONN|ETIMEDOUT|57014|57P0|53)/.test(code);
+  const ref = crypto.randomUUID().slice(0, 8), code = String((e as { code?: string })?.code || ""), down = e instanceof Down || /^(CONNECT|CONNECTION|ECONN|ETIMEDOUT|57014|57P0|55P03|53)/.test(code);
   console.error(JSON.stringify({ level: "error", fn, ref, down, code, error: String((e as Error)?.message || e).slice(0, 500) }));
   const error = down ? "The server is having trouble. Try again in a minute." : "Something went wrong on the server. Try again.";
   return json({ ok: false, error, says: error, ref }, down ? 503 : 200);

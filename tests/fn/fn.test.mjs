@@ -382,3 +382,10 @@ test("trouble: half an emoji in one reminder doesn't lose the whole plan", async
 test("health: says whether reminders are running, and nothing else", async () => {
   await tick(); const h = await call(PUSH, { action: "health" }); assert.deepEqual(Object.keys(h).sort(), ["database", "minutes_since_reminders_ran", "ok", "status"]); assert.deepEqual([h.status, h.ok, h.minutes_since_reminders_ran], [200, true, 0]);
 });
+test("trouble: a table that's locked gives up in seconds, and works again after", async () => {
+  wiped(); const hold = spawn(process.env.PSQL, ["-X", "-h", "127.0.0.1", "-p", "54332", "-U", "postgres", "-c", "begin; lock table public.nudges in access exclusive mode; select pg_sleep(9); commit;"]); await new Promise((r) => setTimeout(r, 400));
+  const [r, ms] = await timed(call(PUSH, { action: "plan", items: [] }, "tok-a")); assert.equal(r.status, 503); assert.match(r.error, /having trouble/); assert.ok(ms < 6000, ms + " ms"); await new Promise((r) => hold.on("exit", r)); assert.equal((await call(PUSH, { action: "plan", items: [] }, "tok-a")).ok, true);
+});
+test("a rush: two hundred requests at once are all answered", async () => {
+  const [all, ms] = await timed(Promise.all(Array.from({ length: 200 }, (_, i) => call(PUSH, i % 2 ? { action: "status" } : { action: "pull", endpoint: `http://127.0.0.1:${FAKE}/wake/p1` }, "tok-a")))); assert.ok(Array.isArray(all) && all.every((r) => r.ok), "not all answered"); assert.ok(+sql("select count(*) from pg_stat_activity where application_name = 'postgres.js'") <= 18, "at most two connections each"); console.log(`# 200 at once took ${ms} ms, ${sql("select count(*) from pg_stat_activity where application_name = 'postgres.js'")} connections open`);
+});
