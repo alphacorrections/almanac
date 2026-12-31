@@ -3,17 +3,13 @@
 // lists, ideas and savings jars. Journal pages are locked on the phone and are never sent here.
 // The API key lives only on the server, as the function secret ANTHROPIC_API_KEY.
 // Each person has a daily cap, and so does the whole app, so the key can't be run up without limit.
-import { cors, dayIn, db, json, userOf, zone } from "../_shared/util.ts";
+import { claude, count, shutOut, whyNot } from "../_shared/ai.ts";
+import { cors, json, userOf, zone } from "../_shared/util.ts";
 
-const API = (Deno.env.get("ANTHROPIC_BASE_URL") || "https://api.anthropic.com") + "/v1/messages";
 const MODEL = Deno.env.get("PAIGE_MODEL") || "claude-opus-5-6";
-const CAP = +(Deno.env.get("PAIGE_DAILY_CAP") || 40);
-const TOTAL = +(Deno.env.get("PAIGE_DAILY_TOTAL") || 150);
 // Claude thinks before answering, and that thinking counts toward max_tokens. Leave room for both.
 const MAX_TOKENS = +(Deno.env.get("PAIGE_MAX_TOKENS") || 6000);
 const EFFORT = Deno.env.get("PAIGE_EFFORT") || "medium";
-// Optional: only these emails may use pAIge (comma separated). Empty means anyone signed in.
-const ONLY = (Deno.env.get("PAIGE_EMAILS") || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 const SYSTEM = `You are pAIge, the helper inside Almanac, a planner and journal app. You are talking with the person whose planner is in the DATA block below. Where they are, it is {NOW} ({TZ}).
 
@@ -46,15 +42,6 @@ The changes you can propose:
 - {"do":"entry","list":"<a list's id from DATA>","title":"..."} adds to one of their lists, like movies or books.
 Rules for changes: copy ids exactly as they appear in DATA. Propose at most 8 at a time. Never say something is done, because nothing changes until they tap. If a request is unclear (which day, what time), ask one short question instead of guessing.`;
 
-// deno-lint-ignore no-explicit-any
-async function ask(body: any, effort: boolean): Promise<Response> {
-  return await fetch(API, {
-    method: "POST",
-    headers: { "x-api-key": Deno.env.get("ANTHROPIC_API_KEY")!, "anthropic-version": "2026-10-21", "content-type": "application/json" },
-    body: JSON.stringify(effort ? { ...body, output_config: { effort: EFFORT } } : body),
-  });
-}
-
 /* "Tue, Dec 29, 2026, 9:40 PM" in their time zone */
 function nowIn(tz: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date());
@@ -65,8 +52,7 @@ Deno.serve(async (req) => {
   try {
     const user = await userOf(req);
     if (!user) return json({ ok: false, error: "Sign in again." }, 401);
-    if (ONLY.length && !ONLY.includes(user.email.toLowerCase())) return json({ ok: false, error: "pAIge isn’t turned on for this account." });
-    if (!Deno.env.get("ANTHROPIC_API_KEY")) return json({ ok: false, setup: true, error: "pAIge isn’t set up yet. She needs an API key on the server." });
+    const no = shutOut(user); if (no) return json(no);
     const p = await req.json().catch(() => ({}));
     // deno-lint-ignore no-explicit-any
     const msgs = (Array.isArray(p.messages) ? p.messages : []).filter((m: any) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim()).slice(-12)
@@ -77,31 +63,16 @@ Deno.serve(async (req) => {
     // "<" is escaped so a to-do named "</DATA>" can't close the DATA block early
     const data = JSON.stringify(p.context || {}).replace(/</g, "\\u003c").slice(0, 60000);
 
-    const sql = db(), tz = zone(p.tz), day = dayIn(tz), utc = dayIn("UTC");
-    const all = await sql`insert into public.ai_total (day, n) values (${utc}, 1) on conflict (day) do update set n = public.ai_total.n + 1 returning n`;
-    const used = await sql`insert into public.ai_usage (user_id, day, n) values (${user.id}, ${day}, 1)
-                           on conflict (user_id, day) do update set n = public.ai_usage.n + 1 returning n`;
-    const undo = async () => {
-      await sql`update public.ai_usage set n = greatest(0, n - 1) where user_id = ${user.id} and day = ${day}`;
-      await sql`update public.ai_total set n = greatest(0, n - 1) where day = ${utc}`;
-    };
-    if (used[0].n > CAP) { await undo(); return json({ ok: false, error: "That’s " + CAP + " messages today, which is my limit. I’ll be back tomorrow.", left: 0 }); }
-    if (all[0].n > TOTAL) { await undo(); return json({ ok: false, error: "I’ve hit my limit for today. I’ll be back tomorrow.", left: 0 }); }
-    const left = Math.max(0, CAP - used[0].n);
+    const tz = zone(p.tz), { left, error, undo } = await count(user, tz);
+    if (error) return json({ ok: false, error, left: 0 });
 
     const body = { model: MODEL, max_tokens: MAX_TOKENS, system: SYSTEM.replace("{NOW}", nowIn(tz)).replace("{TZ}", tz) + "\n\n<DATA>\n" + data + "\n</DATA>", messages: msgs };
-    let eff = true, r = await ask(body, eff), j = await r.json().catch(() => ({}));
+    let r = await claude(body, EFFORT), j = await r.json().catch(() => ({}));
     // a model set in PAIGE_MODEL that doesn't take the effort setting: drop it and try once more
-    if (r.status === 400 && /output_config|effort/i.test(String(j?.error?.message || ""))) { eff = false; r = await ask(body, eff); j = await r.json().catch(() => ({})); }
+    if (r.status === 400 && /output_config|effort/i.test(String(j?.error?.message || ""))) { r = await claude(body, ""); j = await r.json().catch(() => ({})); }
     if (!r.ok) {
       await undo();
-      const m = String(j?.error?.message || ""), t = String(j?.error?.type || "");
-      const msg = r.status === 401 ? "My API key isn’t working. It may have expired or been deleted."
-        : /credit|billing|balance/i.test(m) ? "The AI credits have run out. They need a top-up before I can answer."
-        : r.status === 429 ? "I’m getting a lot of questions right now. Try again in a minute."
-        : r.status === 529 || t === "overloaded_error" ? "Claude is overloaded right now. Try again in a minute."
-        : "I couldn’t answer that (" + r.status + (m ? ": " + m.slice(0, 160) : "") + ").";
-      return json({ ok: false, error: msg, left: left + 1 });
+      return json({ ok: false, error: whyNot(r.status, j), left: left + 1 });
     }
     let text = "";
     // deno-lint-ignore no-explicit-any

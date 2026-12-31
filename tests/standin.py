@@ -1,11 +1,12 @@
 """A stand-in for Supabase, for the browser tests: sign-in by code, and the items table with the same rules
 as the real one (rows belong to one person, the newest edit wins, kinds and sizes are checked)."""
-import json, re, threading, uuid
+import json, os, re, threading, time, uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 CODE = "123456"
+SKETCHES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sketches.json")))   # drawings in the form Claude is asked for
 # The P-256 base point, as a stand-in for the server's public push key: any real point will do.
 PUSH_KEY = "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU"
 
@@ -14,6 +15,7 @@ class Store:
     def __init__(self):
         self.rows, self.lock, self.last, self.mail, self.down = {}, threading.Lock(), datetime.now(timezone.utc), [], False
         self.spot, self.mixes = "none", []   # Spotify
+        self.wants, self.sketches, self.pace = [], [], 0.004   # stickers made to order
         self.shared, self.guests, self.names, self.share_asks = {}, {}, {}, []   # invitations
         self.workouts, self.nights = [], []   # the Spotter link
         self.due, self.due_asks, self.watch = [], 0, {}   # the Tally link and the watch
@@ -155,6 +157,25 @@ def make(store):
                         return self.send(200, {"ok": True})
                     store.mixes.append(b)
                     return self.send(200, {"ok": True, "n": len(b["ids"]), "url": "https://open.spotify.com/playlist/PL1"})
+                if u.path.endswith("/sticker"):   # answers a line at a time, like the real one
+                    store.wants.append(b)
+                    r = store.sketches.pop(0) if store.sketches else "corgi"
+                    if isinstance(r, dict):
+                        return self.send(200, r)
+                    rows = [{"start": True}] + (SKETCHES[r] if isinstance(r, str) else r)
+                    rows = rows if any("end" in x for x in rows) else rows + [{"end": True, "left": 40 - len(store.wants)}]
+                    self.send_response(200)
+                    for k, v in (("Access-Control-Allow-Origin", "*"), ("Content-Type", "application/x-ndjson")):
+                        self.send_header(k, v)
+                    self.end_headers()
+                    try:
+                        for x in rows:
+                            self.wfile.write((json.dumps(x) + "\n").encode())
+                            self.wfile.flush()
+                            time.sleep(store.pace)
+                    except OSError:
+                        store.hungup = True
+                    return
                 if u.path.endswith("/paige"):
                     store.asked.append(b)
                     r = store.replies.pop(0) if store.replies else {"ok": True, "text": "You have a couple of things left today.", "left": 39}

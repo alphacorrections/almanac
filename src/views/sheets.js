@@ -18,6 +18,7 @@ import { PUSH } from "../push.js";
 import { PAPERS, TAPES, firstEmoji, stickerArt, stickerName } from "./scrap.js";
 import { COVERS, PATTERNS, coverArt, coverOf, entries } from "./book.js";
 import { SHEETS_OF, STICKERS } from "./stickers.js";
+import { madeArt } from "../mine.js";
 import { TALLY, linked } from "../tally.js";
 import { SPOT, hm, liftLine, nightOn, spotOn, workoutLine, workoutsOn } from "../spotter.js";
 import { canWait, dayOf, lines, tasks } from "./parts.js";
@@ -220,15 +221,31 @@ export const SHEETS = {
     return `${bar("Sleep from your watch", true)}${err}${last}${x.key ? `${box("Address", url)}${box("Your key, shown only once", x.key)}${steps}` : ""}
       <div class="btns">${btn("watch-look", "Check again", "line")}${x.key ? "" : btn("watch-new", "New key and steps", "line")}${btn("watch-off", "Disconnect", "quiet")}</div>${x.key ? "" : '<p class="sub">A new key stops the old one, so you’d paste it into the Shortcut again.</p>'}<p class="sub">A night you type in yourself is never changed.</p>`;
   },
-  /** The sticker library: sheets to flip through, a search, the ones just used, and any emoji. */
+  /** The sticker library: a way to have one drawn, sheets to flip through, a search, the ones just used, and any emoji. */
   sticker(x) {
-    const n = x.set || 0, q = (x.f.emo || "").trim().toLowerCase(), emo = firstEmoji(x.f.emo || ""), recent = S.jr.art.recent, one = (k) => `<button type="button" class="${STICKERS[k] && STICKERS[k].w ? "word" : ""}" data-act="scrap-sticker" data-s="${esc(k)}" data-key="s${esc(k)}" aria-label="${esc(stickerName(k))}">${stickerArt(k)}</button>`;
-    const hits = q && !emo ? SHEETS_OF.flatMap(([set, list]) => Object.keys(list).filter((k) => stickerName(k).toLowerCase().includes(q) || (q.length > 2 && set.toLowerCase().startsWith(q)))) : [];
-    const body = emo ? `<div class="stickers">${one("e:" + emo)}</div>` : q ? (hits.length ? `<div class="stickers">${hits.map(one).join("")}</div>` : `<p class="empty">No sticker by that name. You can type any emoji instead.</p>`)
-      : `${recent.length ? `<p class="lab">Just used</p><div class="swipe recents" role="group" aria-label="Just used">${recent.map(one).join("")}</div>` : ""}<div class="swipe" role="group" aria-label="Kinds of stickers">${SHEETS_OF.map(([name], i) => chip("stick-set", name, n === i, { v: i }, "plain")).join("")}</div>
-      <div class="stickers${SHEETS_OF[n][0] === "Words" ? " words2" : ""}">${Object.keys(SHEETS_OF[n][1]).map(one).join("")}</div>`;
+    const mine = [...S.jr.mine.entries()].sort((a, b) => b[1].made - a[1].made).map(([id]) => "my:" + id), n = x.set === "my" ? (mine.length ? "my" : 0) : x.set || 0, typed = (x.f.emo || "").trim(), q = typed.toLowerCase(), emo = firstEmoji(typed), recent = S.jr.art.recent.filter((k) => stickerArt(k));
+    const wide = (k) => (STICKERS[k] && STICKERS[k].w) || (k.startsWith("my:") && S.jr.mine.get(k.slice(3)).v[0] > S.jr.mine.get(k.slice(3)).v[1] * 1.5);
+    const one = (k) => `<button type="button" class="${wide(k) ? "word" : ""}" data-act="scrap-sticker" data-s="${esc(k)}" data-key="s${esc(k)}" aria-label="${esc(stickerName(k))}">${stickerArt(k)}</button>`;
+    const gone = (k) => `<button type="button" class="going ${wide(k) ? "word" : ""}" data-act="mine-del" data-id="${esc(k.slice(3))}" data-key="g${esc(k)}" aria-label="Delete ${esc(stickerName(k))}">${stickerArt(k)}<i>${ic("trash", 16)}</i></button>`;
+    const hits = q && !emo ? [...mine, ...SHEETS_OF.flatMap(([set, list]) => Object.keys(list).filter((k) => q.length > 2 && set.toLowerCase().startsWith(q) || stickerName(k).toLowerCase().includes(q)))].filter((k) => !k.startsWith("my:") || stickerName(k).toLowerCase().includes(q)) : [];
+    const order = (text, small) => `<button type="button" class="order" data-act="stick-new" data-q="${esc(emo ? "" : typed)}" data-key="order"><span class="face" aria-hidden="true">${face(40)}</span><span><b>${text}</b><small>${small}</small></span></button>`;
+    const body = emo ? `<div class="stickers">${one("e:" + emo)}</div>` : q ? `${hits.length ? `<div class="stickers">${hits.map(one).join("")}</div>` : ""}${order(`Draw “${esc(typed.slice(0, 40))}”`, hits.length ? "Not what you wanted? pAIge can draw it." : "Not in the library, but pAIge can draw it.")}`
+      : `${order("Describe your own", "A sticker, a banner, a frame. pAIge draws it.")}${recent.length ? `<p class="lab">Just used</p><div class="swipe recents" role="group" aria-label="Just used">${recent.map(one).join("")}</div>` : ""}<div class="swipe" role="group" aria-label="Kinds of stickers">${mine.length ? chip("stick-set", "Yours", n === "my", { v: "my" }, "plain") : ""}${SHEETS_OF.map(([name], i) => chip("stick-set", name, n === i, { v: i }, "plain")).join("")}</div>
+      ${n === "my" ? `<div class="stickers">${mine.map(x.tidy ? gone : one).join("")}</div><div class="btns">${btn("mine-tidy", x.tidy ? "Done" : "Delete some", "quiet")}</div>` : `<div class="stickers${SHEETS_OF[n][0] === "Words" ? " words2" : ""}">${Object.keys(SHEETS_OF[n][1]).map(one).join("")}</div>`}`;
     return `${bar("Sticker library")}<form data-form="emoji" class="quick emo"><label class="sr" for="f-emo">Search the stickers, or type an emoji</label><input id="f-emo" name="emo" data-live="1" value="${esc(x.f.emo)}" placeholder="Search, or type any emoji" autocomplete="off"><button aria-label="Add it">${ic("plus", 22)}</button></form>
       ${body}<p class="sub">Once it’s on the page, drag it where you want. Tap it to change its color or size, or make another.</p>`;
+  },
+  /** One made to order: describe it, watch it being drawn, change it, put it on the page. */
+  make(x) {
+    if (!CLOUD.on()) return `${bar("Describe a sticker")}<p class="sub">Sign in and pAIge can draw stickers for you.</p><div class="btns">${btn("settings", "Sign in")}</div>`;
+    const d = x.got, on = d && d.a.length, ready = on && !x.busy, tips = ["A sleepy cat on a stack of books", "A banner that says Beach day", "A frame of little wildflowers", "A string of fairy lights"];
+    const proof = on || x.busy ? `<div class="proof${x.busy ? " busy" : ""}" data-key="proof" role="img" aria-label="${on ? esc(d.n) : "Being drawn"}">${on ? madeArt(d) : `<span class="face" aria-hidden="true">${face(64)}</span>`}</div><p class="sub mid" role="status" data-key="said">${x.busy ? (on ? "Drawing…" : "Thinking it up…") : `<b>${esc(d.n)}</b>`}</p>` : "";
+    const ask = (id, name, label, hint, verb, cls) => `<form data-form="make" class="stack" data-key="${id}"><div class="field"><label for="${id}">${label}</label><textarea id="${id}" name="${name}" rows="2" maxlength="400" data-send="1" enterkeyhint="send" placeholder="${hint}">${esc(x.f[name] || "")}</textarea></div><div class="btns"><button class="btn ${cls}">${verb}</button>${ready && x.last ? btn("make-again", "Try again", "line") : ""}</div></form>`;
+    return `${bar(x.into ? "Change this drawing" : "Describe a sticker")}${proof}${x.err ? `<p class="err" role="alert">${esc(x.err)}</p>` : ""}
+      ${x.busy ? `<div class="btns mid">${btn("make-stop", "Stop", "line")}</div>` : `${ready && !(x.into && !x.last) ? `<div class="btns mid">${btn("make-use", x.into ? "Use this one" : "Put it on my page", "big")}</div>` : ""}
+      ${ready ? ask("f-fix", "fix", "Change something", "Make it blue, add a hat", "Change it", "line") : ask("f-want", "want", "What should it be?", "A corgi with a coffee, in a yellow raincoat", "Draw it", "big")}
+      ${ready || x.f.want ? "" : `<div class="chips tips">${tips.map((t) => `<button type="button" class="chip plain" data-act="make-tip" data-q="${t}">${t}</button>`).join("")}</div>`}`}
+      <p class="sub">Only what you type here is sent${x.into || ready ? ", with the drawing" : ""}. Your page stays locked.${S.pg.left != null ? ` ${S.pg.left} left today.` : ""}</p>`;
   },
   /** A new entry: a page with the day's questions, or an empty one. */
   newpage(x) {

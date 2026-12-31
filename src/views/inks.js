@@ -71,9 +71,12 @@ export function inkArt(e) {
 }
 const art = new Map();   // drawing a full page again shouldn't mean working every line out again
 export function inkCached(e) { const k = `${e.b || ""}|${e.c}|${e.sw}|${e.d}`; if (!art.has(k)) { if (art.size > 600) art.clear(); art.set(k, inkArt(e)); } return art.get(k); }
+const read = new WeakMap();   // each line's points, and the box they fit in, worked out once. Rubbing out asks about every line on the page many times a second.
+const lineOf = (e) => { let l = read.get(e); if (!l || l.d !== e.d) { const p = pointsOf(e.d), xs = p.map((q) => q[0]), ys = p.map((q) => q[1]); read.set(e, (l = { d: e.d, p, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] })); } return l; };
 /** Does a finger at x, y touch this line? */
 export function touches(e, x, y, reach) {
-  const p = pointsOf(e.d), far = reach + (+e.sw || 6) * (STAMP[e.b] ? 1.4 : 0.8);
+  const { p, box } = lineOf(e), far = reach + (+e.sw || 6) * (STAMP[e.b] ? 1.4 : 0.8);
+  if (!p.length || x < box[0] - far || y < box[1] - far || x > box[2] + far || y > box[3] + far) return false;
   if (p.length === 1) return Math.hypot(p[0][0] - x, p[0][1] - y) <= far;
   for (let i = 1; i < p.length; i++) { const [ax, ay] = p[i - 1], [bx, by] = p[i], l = (bx - ax) ** 2 + (by - ay) ** 2 || 1, t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / l)); if (Math.hypot(ax + t * (bx - ax) - x, ay + t * (by - ay) - y) <= far) return true; }
   return false;

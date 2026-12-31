@@ -36,5 +36,14 @@ export const CLOUD = {
   async api(method, path, body, prefer) { return this.raw(method, "/rest/v1/" + path, body, await this.token(), prefer); },
   /** Calls one of Almanac's server functions (pAIge, reminders) as the signed-in person. */
   async fn(name, body) { return this.raw("POST", "/functions/v1/" + name, body, await this.token()); },
+  /** Calls a function that answers a line at a time, and hands over each line as it arrives. */
+  async stream(name, body, line, signal) {
+    const r = await fetch(__URL__ + "/functions/v1/" + name, { method: "POST", signal, headers: { apikey: __KEY__, "Content-Type": "application/json", Authorization: "Bearer " + (await this.token()) }, body: JSON.stringify(body) });
+    const take = (t) => { if (!t.trim()) return; let j; try { j = JSON.parse(t); } catch (e) { return; } line(j); }; let rest = "";
+    if (!r.ok || !r.body || !r.body.getReader) { const t = await r.text(); if (!r.ok) { let j = null; try { j = JSON.parse(t); } catch (e) { /* not JSON */ } const e = new Error((j && (j.error || j.message)) || "Error " + r.status); e.status = r.status; throw e; } t.split("\n").forEach(take); return; }
+    const from = r.body.getReader(), dec = new TextDecoder();
+    for (;;) { const { done, value } = await from.read(); rest += done ? dec.decode() : dec.decode(value, { stream: true }); const rows = rest.split("\n"); rest = rows.pop(); rows.forEach(take); if (done) break; }
+    take(rest);
+  },
   signOut() { if (this.s && this.s.at) this.raw("POST", "/auth/v1/logout?scope=local", {}, this.s.at).catch(() => {}); this.s = { email: this.s ? this.s.email : "" }; this.keep(); },
 };

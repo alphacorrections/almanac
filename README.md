@@ -23,7 +23,7 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
   - On my mind, for ideas that don't have a day yet.
 - **Journal:** a book. The passphrase (see below) opens the cover onto an index of every entry and a New Entry button,
   and pages turn. A day has a writing page and a free page for text boxes, photos, stickers, washi tape and drawing, all
-  placed, sized and turned by hand. Extra pages can start blank. The cover's color, pattern, title and stickers are yours.
+  placed, sized and turned by hand. Describe a sticker, banner or frame and pAIge draws it. Extra pages can start blank. The cover's color, pattern, title and stickers are yours.
 - **pAIge:** a chat with Claude about your plans. She can propose changes (add or move a to-do, add a bill, save
   an idea, fill in a tracker, add to a list). Nothing changes until you tap the change she proposes.
 - **Reminders:** a push before a timed to-do, the plan each morning, a nudge to color in the trackers, and a
@@ -39,11 +39,14 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
 - `supabase/migrations/` holds the database. A push to `main` that changes `supabase/` runs
   `.github/workflows/supabase.yml`, which applies new migrations. It needs three repository secrets:
   `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID`, `SUPABASE_DB_PASSWORD`.
-- `supabase/functions/` holds five server functions, deployed by the same workflow:
+- `supabase/functions/` holds six server functions, deployed by the same workflow:
   - `paige` sends the chat to the Claude API. It needs the function secret `ANTHROPIC_API_KEY` (set in the
     Supabase dashboard, under Edge Functions, Secrets). Without it pAIge says she isn't set up yet. Optional:
     `PAIGE_EMAILS` (comma-separated; only these accounts may chat), `PAIGE_MODEL` (default `claude-opus-5-6`),
     `PAIGE_DAILY_CAP` (messages per person per day, default 40) and `PAIGE_DAILY_TOTAL` (for everyone, default 150).
+  - `sticker` draws stickers from a description. Claude answers in simple shapes, one per line, and each is passed on as it arrives, so
+    the app can show it being drawn. It uses pAIge's key, on/off list and daily limits (a drawing counts as one message). Optional:
+    `STICKER_MODEL` (default: pAIge's), `STICKER_EFFORT` (default `low`; higher draws more carefully and more slowly).
   - `push` delivers reminders. The app works out the next week of reminders from the plan and saves them with
     their times; a database job calls the function every minute to send what's due. The push itself is empty.
     The phone then asks the server what to show, so nothing from the planner passes through Apple's or Google's
@@ -69,6 +72,11 @@ Live at https://alphacorrections.github.io/almanac/. On the iPhone, open it in S
   the page (with reduced motion on, it just changes). Pages are drawn first and only then start to move, as flat layers, and a sideways
   drag carries the page under the finger. The book runs to the edges of the screen, and everything to tap in it is in one bar. An entry keeps its placed things in `art`, as fractions of the page, so they
   land in the same spot on every screen. Fields it doesn't know are kept when it's saved.
+- `src/hands.js` is every touch on the free page. While something is held only that one thing moves, once a frame, and nothing is redrawn
+  or saved until it's let go. Drawings, the line being drawn and everything else sit on layers of their own. Parts of a page that haven't
+  changed are skipped in a redraw (`data-sig` in `src/morph.js`).
+- `src/mine.js` checks each shape of a drawing that was made to order and rebuilds it from plain numbers and colors. Nothing from the
+  server is put on the page as it came. A drawing is kept whole on the page it's on, and in a locked `mine` item for next time.
 - `src/views/inks.js` draws the brushes and `src/views/stickers.js` holds the sticker sheets. A page keeps only points and names.
 - Spotify: the `spotify` function names pasted songs, and makes private playlists. It needs the function secrets `SPOTIFY_CLIENT_ID`
   and `SPOTIFY_CLIENT_SECRET` from an app at developer.spotify.com (the owner needs Premium, and at most five people can be
@@ -110,7 +118,8 @@ Everything on a scrapbook page is locked the same way, photos included. A photo 
 on the server about ten minutes later, which leaves time for Undo.
 
 pAIge is sent the plan, trackers, lists, ideas and savings jars with each message. She is never sent journal
-pages, and couldn't read them if she were.
+pages, and couldn't read them if she were. When she draws a sticker, she's sent the description typed for it, and the sticker itself when it's
+being changed. Nothing else on the page goes with it, and the server doesn't keep either one.
 
 ## Testing
 
@@ -134,10 +143,11 @@ the page follows a fold or turn.
 
 `tests/oldbook.mjs` makes a journal as 2026.12.30.3 saved it, so the tests can check that old pages still open unchanged.
 
-`python3 tests/film.py` films page turns in WebKitGTK, which is Safari's engine, and counts the frames. It isn't part of `npm test`; what it needs is
+`python3 tests/drag.py` times dragging and drawing on a very full page in the same engine as `film.py`. `python3 tests/film.py` films page turns in WebKitGTK, which is Safari's engine, and counts the frames. It isn't part of `npm test`; what it needs is
 listed at the top of the file.
 
-Not tested on a real iPhone yet: the page turn as it is now, dragging and typing on the free page, invitation pushes, and the sleep Shortcut.
+Not tested on a real iPhone yet: the page turn as it is now, dragging as it is now, stickers drawn by Claude itself (the tests use drawings in
+the same form, `tests/sketches.json`), invitation pushes, and the sleep Shortcut.
 
 ## Not built yet
 

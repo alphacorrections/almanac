@@ -9,7 +9,7 @@ export const S = {
   leaf: null, pick: today(), pmonth: today().slice(0, 7), show: "all",
   sheet: null, drafts: {}, popped: "", steps: {}, song: "", songNeed: new Set(), update: "",
   jr: { keys: {}, pages: new Map(), at: "index", open: null, side: "w", big: false, month: "", other: 0, code: "", err: "", busy: false, state: "",   // at: cover, index or page; side: writing or free
-    art: { tool: null, sel: null, edit: false, pane: "font", ink: "ink", sw: 9, b: "pen", past: [], recent: [] }, pics: new Map(), need: new Set() },   // the scrapbook: what's picked, and photos opened so far
+    art: { tool: null, sel: null, edit: false, pane: "font", ink: "ink", sw: 9, b: "pen", past: [], recent: [] }, pics: new Map(), need: new Set(), mine: new Map() },   // the scrapbook: what's picked, and photos opened so far
   pg: { msgs: [], busy: false, err: "", left: null },
 };
 const data = (d) => (d ? Object.entries(d).map(([k, v]) => (v == null ? "" : ` data-${k}="${esc(v)}"`)).join("") : "");

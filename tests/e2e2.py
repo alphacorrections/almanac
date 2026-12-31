@@ -3,11 +3,11 @@
    python3 tests/e2e2.py shots      also saves pictures to tests/shots/"""
 import base64
 from collections import Counter
-import json, os, sys
+import json, math, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import e2e
 from e2e import audit, close, index, ok, quick, todays, save, see, sign_in, snap, synced, tab, text, toast, uid_of
-from kit import DAY, NIGHT, phone, run
+from kit import DAY, NIGHT, ROOT, phone, run
 
 ME = "nanda@example.com"
 FAKE_PUSH = """(() => { let sub = null;
@@ -1038,9 +1038,350 @@ def wait_plan(p, store, uid, good, ms=12000):
     return False
 
 
+def full_book(store, email):
+    """A journal with one very full page and one nearly empty one."""
+    rows = json.loads(subprocess.run(["node", os.path.join(ROOT, "tests/fullbook.mjs"), PASS, photo_file(1280, 960)], check=True, capture_output=True, text=True).stdout)
+    store.rows[uid_of(email)] = {r["id"]: {"id": r["id"], "kind": r["kind"], "data": r["data"], "deleted": False, "edited_at": store.now(), "synced_at": store.now()} for r in rows}
+
+
+FINGER = """([steps]) => { const host = document.querySelector('#spage'); for (const [id, type, x, y] of steps) { const on = type === 'pointerdown' ? document.elementFromPoint(x, y) || host : host; on.dispatchEvent(new PointerEvent(type, { pointerId: id, isPrimary: id === 1, pointerType: 'touch', bubbles: true, cancelable: true, clientX: x, clientY: y })); } }"""
+
+
+def hands(b, store):
+    """Dragging on the free page: it follows the finger exactly, nothing else happens meanwhile, and nothing is lost."""
+    you = "hands@example.com"
+    full_book(store, you)
+    p = start(b, "side", email=you)
+    unlock(p)
+    p.click('.index [data-id="bare-1"]')
+    p.wait_for_selector("#spage .el")
+    at = lambda sel: p.eval_on_selector(sel, "(e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width, r.height]; }")
+    star, near = '[data-el="free"]', lambda a, x, y, by=2: abs(a[0] - x) <= by and abs(a[1] - y) <= by
+    touch = lambda *steps: p.evaluate(FINGER, [list(steps)])
+
+    def loose():   # a tap on empty paper puts down whatever was picked
+        p.mouse.click(*p.eval_on_selector("#spage", "(e) => { const r = e.getBoundingClientRect(); return [r.x + 8, r.bottom - 8]; }"))
+        assert p.locator('.el[aria-pressed="true"]').count() == 0
+
+    lost = []
+    for k in range(3):   # a quick move, and a second one that's still going when the first is saved
+        s = -1 if k % 2 else 1
+        for far, slow in ((14, 0), (60, 90)):
+            x, y, _, _ = at(star)
+            p.mouse.move(x, y)
+            p.mouse.down()
+            for i in range(1, 13):
+                p.mouse.move(x + s * far * i / 12, y - s * far * i / 14)
+                p.wait_for_timeout(slow)
+            p.mouse.up()
+            if not near(at(star), x + s * far, y - s * far * 12 / 14):
+                lost.append((k, far, at(star), x + s * far))
+    ok(not lost, "a sticker stays where it's dropped, even if the page is saved while it's held", str(lost))
+    ok(saved(p), "and then it's saved")
+    end = piece(p, star)
+
+    p.evaluate("() => { window.seen = 0; window.watch = new MutationObserver((l) => { seen += l.filter((m) => m.type === 'childList').length; }); watch.observe(document.querySelector('#app'), { childList: true, subtree: true }); }")
+    x, y, w, _ = at(star)
+    p.mouse.move(x, y)
+    p.mouse.down()
+    p.mouse.move(x + 20, y + 20, steps=4)
+    p.evaluate("dispatchEvent(new Event('online'))")   # a sync, right in the middle
+    p.wait_for_timeout(900)
+    held = at(star)
+    ok(p.evaluate("seen") == 0 and p.locator(".el.held").count() == 1, "nothing on the page is redrawn while it's held", str(p.evaluate("seen")))
+    ok(near(held, x + 20, y + 20), "it's right under the finger", f"{held} {x} {y} {w}")
+    p.mouse.up()
+    ok(p.locator(".el.held").count() == 0 and near(at(star), x + 20, y + 20), "and set down there")
+    ok(p.evaluate("getComputedStyle(document.querySelector('#frame')).visibility") == "visible" and near(at("#frame"), x + 20, y + 20, 3), "with its handles back around it")
+
+    x, y, w, _ = at(star)   # two fingers: it goes where they go
+    touch([1, "pointerdown", x - 20, y], [2, "pointerdown", x + 20, y], [1, "pointermove", x - 60, y - 60], [2, "pointermove", x + 20, y - 60], [2, "pointerup", x + 20, y - 60])
+    a = at(star)
+    ok(near(a, x - 20, y - 60, 3) and abs(a[2] / w - 2) < 0.12, "two fingers move it as well as sizing it", f"{a} from {x} {y} {w}")
+    touch([1, "pointermove", x - 90, y - 90], [1, "pointerup", x - 90, y - 90])
+    ok(near(at(star), x - 50, y - 90, 3), "and the finger that's left carries on", str(at(star)))
+    p.click("[data-act=ink-undo]")
+    ok(near(at(star), x, y, 3), "one Undo takes the whole gesture back", f"{at(star)} {x} {y}")
+    touch([1, "pointerdown", x, y], [1, "pointermove", x + 30, y], [1, "pointercancel", x + 30, y])
+    ok(p.locator(".el.held").count() == 0, "a touch the phone takes back lets go")
+    x, y, _, _ = at(star)
+    touch([1, "pointerdown", x, y], [1, "pointermove", x - 30, y])   # and one it forgets about
+    p.wait_for_timeout(60)
+    p.mouse.click(*at('[data-el="box1"]')[:2])
+    ok(p.locator(".el.held").count() == 0 and p.get_attribute('[data-el="box1"]', "aria-pressed") == "true", "a touch that's never finished doesn't jam the page")
+    loose()
+
+    # what's under the finger: the drawing, not the empty corner of the box around it
+    p.click("[data-act=scrap-tool][data-v=sticker]")
+    p.click(".stickers [data-s=heart]")
+    for _ in range(4):
+        p.click("[data-act=el-size][data-n='-1']")
+    box = p.eval_on_selector("#spage", "(e) => { const r = e.getBoundingClientRect(); return [r.x, r.bottom]; }")
+    p.mouse.move(*at('.el[aria-pressed="true"]')[:2])
+    p.mouse.down()
+    p.mouse.move(box[0] + 40, box[1] - 60, steps=5)
+    p.mouse.up()
+    p.click("[data-act=scrap-tool][data-v=sticker]")
+    p.click(".stickers [data-s=star]")
+    for _ in range(4):
+        p.click("[data-act=el-size][data-n='1']")
+    big = p.evaluate("[...document.querySelectorAll('.k-sticker')].pop().dataset.el")
+    heart = p.evaluate("[...document.querySelectorAll('.k-sticker')].slice(-2)[0].dataset.el")
+    loose()
+    bx, by, bw, bh = at(f'[data-el="{big}"]')
+    hx, hy, _, _ = at(f'[data-el="{heart}"]')
+    cx, cy = bx - bw * 0.38, by - bh * 0.38   # the star's box covers this spot, but the star doesn't
+    p.mouse.move(hx, hy)
+    p.mouse.down()
+    p.mouse.move(cx, cy, steps=5)
+    p.mouse.up()
+    loose()
+    p.mouse.move(cx, cy)
+    p.mouse.down()
+    p.mouse.move(cx - 24, cy - 10, steps=5)
+    p.mouse.up()
+    ok(near(at(f'[data-el="{heart}"]'), cx - 24, cy - 10, 3) and near(at(f'[data-el="{big}"]'), bx, by, 1), "a finger in a big sticker's empty corner takes the small one that's really there", str((cx, cy, at(f'[data-el="{heart}"]'))))
+    hx, hy, hw, hh = at(f'[data-el="{heart}"]')
+    loose()
+    p.mouse.click(hx, hy + hh / 2 + 9)
+    ok(p.get_attribute(f'[data-el="{heart}"]', "aria-pressed") == "true", "and a small one can be caught from just beside it", f"{hw} {hh}")
+    loose()
+
+    p.click("[data-act=scrap-tool][data-v=draw]")
+    r = p.eval_on_selector("#spage", "(e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }")
+    line = [[1, "pointermove", r[0] + r[2] / 2 + math.cos(i / 9) * (20 + i / 8), r[1] + r[3] / 2 + math.sin(i / 9) * (20 + i / 8)] for i in range(760)]
+    was = p.locator("#spage .inks:not(.live) > g").count()
+    touch([1, "pointerdown", *line[0][2:]], *line)
+    p.wait_for_timeout(80)
+    ok(p.locator("#ink-live path").count() >= 2, "a very long line keeps going")
+    touch([1, "pointerup", *line[-1][2:]])
+    n = p.locator("#spage .inks:not(.live) > g").count()
+    pts = p.evaluate("[...document.querySelectorAll('#spage .inks:not(.live) > g')].slice(%d).reduce((a, g) => a + (g.innerHTML.match(/Q/g) || []).length, 0)" % was)
+    ok(n >= was + 2 and pts > 420, "and all of it stays", f"{n} {was} {pts}")
+    p.click("[data-act=ink-undo]")
+    ok(p.locator("#spage .inks:not(.live) > g").count() == was, "as one thing to undo")
+    p.click("[data-act=scrap-tool][data-v='']")
+    ok(saved(p), "saved again")
+
+    where = piece(p, star)
+    p.reload()
+    p.wait_for_selector(".nav")
+    unlock(p)
+    p.click('.index [data-id="bare-1"]')
+    p.wait_for_selector("#spage .el")
+    got = piece(p, star)
+    ok(all(abs(where[k] - got[k]) < 0.11 for k in ("left", "top", "width", "turn")), "and it's all there after opening the app again", f"{where} {got}")
+    ok(not p.errors, "no errors along the way", str(p.errors[:3]))
+
+    p.click("[data-act=jr-index]")   # the very full page: only what changed is touched
+    p.click('.index [data-id="full-1"]')
+    p.wait_for_selector('#spage [data-el="free"]')
+    p.wait_for_function("document.querySelectorAll('#spage .k-photo img').length === 2")
+    p.evaluate("() => { window.seen = new Set(); new MutationObserver((l) => l.forEach((m) => { const e = m.target.closest && m.target.closest('[data-key^=el], [data-key^=i]'); if (e && e.closest('#spage')) seen.add(e.dataset.key); })).observe(document.querySelector('#spage'), { childList: true, subtree: true, attributes: true }); }")
+    x, y, _, _ = at(star)
+    p.mouse.move(x, y)
+    p.mouse.down()
+    p.mouse.move(x + 30, y - 30, steps=5)
+    p.mouse.up()
+    p.wait_for_timeout(200)
+    ok(p.evaluate("[...seen]") == ["elfree"], "on a full page, only the thing that moved is drawn again", str(p.evaluate("[...seen]"))[:200])
+    snap(p, "85-full-page", "side")
+    p.context.close()
+
+
+def order(b, store):
+    """Stickers pAIge draws from a description."""
+    you, words = "order@example.com", "A corgi with a coffee, in a yellow raincoat"
+    p = start(b, email=you)
+    make_journal(p)
+    todays(p)
+    p.fill("textarea.write", "Rained all day. Secret thoughts here.")
+    p.click("[data-act=jr-over]")
+    p.click("[data-act=scrap-tool][data-v=sticker]")
+    ok("Describe your own" in text(p, ".order") and p.locator('[data-act=stick-set][data-v="my"]').count() == 0, "the library offers to have one drawn")
+    audit(p, "closed Duo, sticker library")
+    p.click(".order")
+    ok(p.locator(".tips .chip").count() == 4 and p.locator("#f-want").count() == 1, "it asks what it should be, with a few ideas")
+    audit(p, "closed Duo, describe a sticker")
+    snap(p, "86-describe")
+    p.click(".sheet form[data-form=make] .btn")
+    ok(not store.wants, "an empty wish isn't sent")
+    store.pace = 0.12
+    p.fill("#f-want", words)
+    p.keyboard.press("Enter")
+    ok(see(p, ".sheet [role=status]", "Drawing"), "Enter sends it, and it shows being drawn")
+    n = p.locator(".proof .made > g:last-child > *").count()
+    p.wait_for_timeout(400)
+    ok(0 < n < p.locator(".proof .made > g:last-child > *").count() < 23, "a shape at a time")
+    snap(p, "87-drawing")
+    audit(p, "closed Duo, being drawn")
+    p.wait_for_selector("[data-act=make-use]", timeout=15000)
+    store.pace = 0.004
+    ok("Rainy day corgi" in text(p, ".sheet") and p.locator(".proof .made > g:last-child > *").count() == 23, "there it is, by name")
+    ok(len(store.wants) == 1 and set(store.wants[0]) == {"want", "tz"} and store.wants[0]["want"] == words, "only the description was sent", str(store.wants))
+    ok("39 left today" in text(p, ".sheet"), "with how many are left today")
+    audit(p, "closed Duo, a drawn sticker")
+    snap(p, "88-drawn")
+
+    p.fill("#f-fix", "Give him a red hat")
+    p.click(".sheet form[data-form=make] .btn")
+    p.wait_for_selector("[data-act=make-use]")
+    ok(store.wants[1]["want"] == "Give him a red hat" and store.wants[1]["was"][0]["name"] == "Rainy day corgi" and len(store.wants[1]["was"]) == 24, "a change sends the drawing along with it")
+    ok(p.input_value("#f-fix") == "", "and the box is ready for another")
+    p.click("[data-act=make-again]")
+    p.wait_for_selector("[data-act=make-use]")
+    ok(store.wants[2] == store.wants[1], "Try again asks for the same thing")
+    p.click("[data-act=make-use]")
+    p.wait_for_selector(".sheet", state="detached")
+    ok(p.locator(".el.k-sticker .made").count() == 1 and p.get_attribute(".el.k-sticker", "aria-label") == "Rainy day corgi sticker" and p.get_attribute(".el.k-sticker", "aria-pressed") == "true", "it lands on the page, picked")
+    ok(p.locator("[data-act=el-color]").count() == 0 and p.locator("[data-act=el-redraw]").count() == 1, "it can be redrawn instead of recolored")
+    audit(p, "closed Duo, my sticker picked")
+    snap(p, "89-on-the-page")
+    a = piece(p, ".el.k-sticker")
+    tap_at = p.eval_on_selector(".el.k-sticker", BOX)
+    p.mouse.move(tap_at[0], tap_at[1])
+    p.mouse.down()
+    p.mouse.move(tap_at[0] + 40, tap_at[1] + 50, steps=5)
+    p.mouse.up()
+    ok(piece(p, ".el.k-sticker")["left"] > a["left"] + 5, "and dragged like any other")
+    p.click("[data-act=el-size][data-n='1']")
+    ok(saved(p), "saved")
+    mine = store.rows[uid_of(you)]
+    for _ in range(60):
+        if {"mine", "page"} <= {r["kind"] for r in mine.values()}:
+            break
+        p.wait_for_timeout(200)
+    blob = json.dumps([[r["id"], r["kind"], r["data"]] for r in mine.values()])
+    ok(sum(r["kind"] == "mine" for r in mine.values()) == 1 and not re.search(r"corgi|raincoat|coffee|Secret|F2A65A", blob, re.I), "it's kept for next time, and nothing readable about it reaches the database")
+    p.reload()
+    p.wait_for_selector(".nav")
+    unlock(p)
+    p.click(".index [data-act=jr-open]")
+    p.click("[data-act=jr-over]")
+    p.wait_for_selector(".el.k-sticker .made")
+    ok(True, "it's still there after opening the app again")
+
+    p.click("[data-act=scrap-tool][data-v=sticker]")
+    p.click('[data-act=stick-set][data-v="my"]')
+    ok(p.locator(".stickers button").count() == 1 and p.get_attribute(".stickers button", "aria-label") == "Rainy day corgi", "the library keeps it under Yours")
+    audit(p, "closed Duo, your stickers")
+    snap(p, "90-yours")
+    p.click(".stickers button")
+    ok(p.locator(".el.k-sticker .made").count() == 2, "to use as often as you like")
+
+    before_ = p.locator(".el.k-sticker .made > g:last-child > *").nth(1).evaluate("(e) => e.closest('.made').outerHTML")
+    store.sketches.append("cocoa")
+    p.click("[data-act=el-redraw]")
+    ok(p.locator("[data-act=make-use]").count() == 0 and p.locator(".proof .made").count() == 1, "one on the page can be changed later")
+    audit(p, "closed Duo, change a drawing")
+    p.fill("#f-fix", "Just the coffee")
+    p.click(".sheet form[data-form=make] .btn")
+    p.click("[data-act=make-use]")
+    names = p.eval_on_selector_all(".el.k-sticker", "(l) => l.map((e) => e.getAttribute('aria-label'))")
+    ok(names == ["Rainy day corgi sticker", "Cocoa mug sticker"], "right where it is, leaving the other one alone", str(names))
+    p.click("[data-act=ink-undo]")
+    ok(p.locator(".el.k-sticker .made").count() == 2 and "Cocoa" not in str(p.eval_on_selector_all(".el.k-sticker", "(l) => l.map((e) => e.getAttribute('aria-label'))")), "Undo brings the old drawing back")
+
+    p.click("[data-act=scrap-tool][data-v=sticker]")
+    p.fill("#f-emo", "capybara")
+    ok("Draw “capybara”" in text(p, ".order") and p.locator(".stickers button").count() == 0, "a search that finds nothing offers to draw it")
+    p.fill("#f-emo", "corgi")
+    ok(p.locator(".stickers button").count() == 1, "and finds the ones that are yours", text(p, ".sheet")[:200])
+    p.fill("#f-emo", "capybara")
+    store.sketches.append([{"no": "x"}, {"end": True, "left": 30, "error": "I can’t draw that one, but I can draw you something soft."}])
+    p.click(".order")
+    ok(see(p, ".sheet .err", "something soft") and store.wants[-1]["want"] == "capybara" and p.input_value("#f-want") == "capybara", "a no is said kindly, and the words are still there to change")
+    audit(p, "closed Duo, a sticker that wasn't drawn")
+    store.sketches.append({"ok": False, "error": "That’s 40 messages and stickers today, which is my limit. I’ll be back tomorrow.", "left": 0})
+    p.click(".sheet form[data-form=make] .btn")
+    ok(see(p, ".sheet .err", "my limit"), "the daily limit is explained")
+    store.sketches.append([{"size": [100, 100], "name": "<img src=x onerror=boom()>", "edge": True}, {"c": [50, 50, 30], "f": "pink"}, {"p": 'M0 0"/><script>boom()</script>', "f": "pink"}, {"t": "<b>hi</b>", "at": [50, 50], "s": 12}])
+    p.click(".sheet form[data-form=make] .btn")
+    p.wait_for_selector("[data-act=make-use]")
+    ok(p.locator(".proof .made > g:last-child > *").count() == 2 and p.locator(".sheet img, .sheet script, .proof b").count() == 0, "anything that isn't a drawing is thrown away")
+    store.pace, asks = 0.3, len(store.wants)
+    p.click("[data-act=make-again]")
+    p.wait_for_selector("[data-act=make-stop]")
+    p.wait_for_timeout(700)
+    p.click("[data-act=make-stop]")
+    p.wait_for_selector("[data-act=make-use]")
+    ok(p.locator(".sheet .err").count() == 0 and p.locator(".proof .made > g:last-child > *").count() == 2, "Stop goes back to the one before")
+    store.hungup = False
+    p.click("[data-act=make-again]")
+    p.wait_for_timeout(700)
+    p.click(".sheet [data-act=close]")
+    p.wait_for_timeout(1500)
+    ok(p.query_selector(".sheet") is None and store.hungup, "closing it stops the drawing too")
+    store.pace = 0.004
+
+    p.click("[data-act=scrap-tool][data-v=sticker]")
+    p.click('[data-act=stick-set][data-v="my"]')
+    n = p.locator(".stickers button").count()
+    p.click("[data-act=mine-tidy]")
+    audit(p, "closed Duo, deleting your stickers")
+    p.locator("[data-act=mine-del]").first.click()
+    ok(p.locator(".stickers button").count() == n - 1, "old ones can be deleted")
+    p.click("#toast [data-act=undo]")
+    ok(p.locator(".stickers button").count() == n, "and brought back")
+    close(p)
+    p.click("[data-act=jr-lock]")
+    p.wait_for_selector("#pw")
+    ok("corgi" not in p.evaluate("document.querySelector('#app').innerHTML + document.querySelector('#sheet').innerHTML").lower(), "locking the journal puts them away too")
+    ok(not p.errors, "no errors along the way", str(p.errors[:3]))
+    p.context.close()
+
+    out = phone(b, "open")   # not signed in: the journal works, and drawing says what it needs
+    make_journal(out)
+    todays(out)
+    out.click("[data-act=scrap-tool][data-v=sticker]")
+    out.click(".order")
+    ok("Sign in" in text(out, ".sheet") and out.locator("#f-want").count() == 0, "signed out, it says to sign in")
+    out.context.close()
+
+    for size in ("open", "side", "turned", "fold-side", "split", "iphone", "iphone-side"):
+        q = start(b, size, email=you)
+        unlock(q)
+        q.click(".index [data-act=jr-open]")
+        if q.locator("[data-act=jr-over]").count():
+            q.click("[data-act=jr-over]")
+        q.wait_for_selector(".el.k-sticker .made")
+        for k in ("lights", "frame", "beach", "books"):
+            store.sketches.append(k)
+            q.click("[data-act=scrap-tool][data-v=sticker]")
+            if k == "lights":
+                audit(q, f"{size}, sticker library")
+            q.click(".order")
+            if k == "lights":
+                audit(q, f"{size}, describe a sticker")
+            q.fill("#f-want", k)
+            q.click(".sheet form[data-form=make] .btn")
+            q.wait_for_selector("[data-act=make-use]")
+            if k in ("lights", "frame"):
+                audit(q, f"{size}, {k} drawn")
+                snap(q, f"91-{k}-{size}", size)
+            q.click("[data-act=make-use]")
+            q.wait_for_selector(".sheet", state="detached")
+            if k == "frame":
+                fx, fy, fw, fh = q.eval_on_selector('.el[aria-label^="Wildflower"]', "(e) => [e.getBoundingClientRect()].map((r) => [r.x, r.y, r.width, r.height])[0]")
+                q.mouse.click(fx + fw * 0.3, fy + fh * 0.86)
+                gone = q.locator('.el[aria-pressed="true"]').count() == 0
+                fx, fy, fw, fh = q.eval_on_selector('.el[aria-label^="Wildflower"]', "(e) => [e.getBoundingClientRect()].map((r) => [r.x, r.y, r.width, r.height])[0]")   # the page may have grown with the tools gone
+                others = q.eval_on_selector_all(".el.k-sticker:not([aria-label^=Wild])", "(l) => l.map((e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })")
+                q.mouse.click(*max(((fx + fw * a, fy + fh * b / 100) for a in (0.0824, 0.9176) for b in range(20, 85, 5)), key=lambda c: min(math.dist(c, o) for o in others)))
+                ok(gone and q.get_attribute('.el[aria-label^="Wildflower"]', "aria-pressed") == "true", f"{size}, the middle of a frame is still paper, and its edge picks it up")
+        spots = q.eval_on_selector_all(".el.k-sticker:not([aria-label^=Wild])", "(l) => l.map((e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })")
+        ok(len({(round(a), round(b)) for a, b in spots}) == len(spots) and min(math.dist(a, b) for i, a in enumerate(spots) for b in spots[:i]) > 30, f"{size}, new ones land where there's room", str(spots))
+        audit(q, f"{size}, stickers on the page")
+        snap(q, f"92-page-{size}", size)
+        for _ in range(4):
+            q.click("[data-act=ink-undo]")
+        saved(q)
+        q.context.close()
+
+
 def main(b, store):
     which = [a for a in sys.argv[1:] if a != "shots"]
-    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links), ("spotter", spotter), ("flow", flow), ("more", more), ("studio", studio), ("songs", songs)):
+    for name, fn in (("paige", paige), ("reminders", reminders), ("scrap", scrap), ("night", night), ("links", links), ("spotter", spotter), ("flow", flow), ("more", more), ("studio", studio), ("songs", songs), ("hands", hands), ("order", order)):
         if not which or name in which:
             fn(b, store)
     print(f"\npassed {e2e.passed}, failed {len(e2e.failed)}")

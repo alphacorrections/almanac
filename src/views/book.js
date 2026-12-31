@@ -79,7 +79,7 @@ export function bookView() {
     const prev = at === "index" ? "" : round("jr-turn", "prev", "Turn back a page", { n: -1 }), next = last ? round("jr-new", "plus", "New entry") : round("jr-turn", "next", "Turn the page", { n: 1 });
     const state = `<span class="sub" id="jr-state" role="status">${esc(jr.state)}</span>`, shut = round("jr-shut", "x", "Close the journal"), lock = round("jr-lock", "lock", "Lock the journal");
     const list = at === "index" ? "" : round("jr-index", "list", "Back to the index"), undo = at === "page" && (two || side === "f") && !A.tool && A.past.length ? round("ink-undo", "undo", "Undo") : "", page = at === "index" ? round("settings", "cog", "Settings") : round("jr-page", "paper", "Page settings");
-    const grow = big ? round("jr-big", "shrink", "Show both pages") : "", art = at === "index" && !two ? round("jr-cover", "brush", "Change the cover") : "", num = (n) => `<b class="no">${n}</b>`, gap = '<i class="gap"></i>';
+    const grow = big ? round("jr-big", "shrink", "Show both pages") : beside && lay === "two" && at === "page" ? round("jr-big", "expand", "Make the free page bigger") : "", art = at === "index" && !two ? round("jr-cover", "brush", "Change the cover") : "", num = (n) => `<b class="no">${n}</b>`, gap = '<i class="gap"></i>';
     // Open and upright, each half of the bar keeps to its own page, so nothing sits on the fold.
     bar = beside ? `${shut}${list}${grow}${undo}${page}${lock}${gap}<div class="nos">${num(pair ? `${no}–${no + 1}` : no)}${state}</div>${next}${prev}`
       : tall ? `<div class="half">${prev}${pair ? num(no) : ""}${state}${gap}${list}${undo}</div><div class="half">${grow}${page}${lock}${shut}${gap}${num(pair ? no + 1 : no)}${next}</div>`
